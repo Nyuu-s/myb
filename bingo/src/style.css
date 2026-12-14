@@ -78,6 +78,32 @@ button.icon { padding: .4rem .6rem; line-height: 1; }
   padding: .75rem;
 }
 .cat-name { flex: 1 1 200px; font-weight: 600; }
+.category.off { border-left-color: var(--line); opacity: .55; }
+.category.off:focus-within { opacity: .85; }
+
+.switch {
+  position: relative;
+  width: 2.6rem;
+  height: 1.5rem;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--line);
+  flex: none;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(1.5rem - 6px);
+  height: calc(1.5rem - 6px);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .3);
+  transition: transform .15s ease;
+}
+.switch[aria-checked="true"] { background: var(--cat, var(--accent)); border-color: transparent; }
+.switch[aria-checked="true"]::after { transform: translateX(1.1rem); }
 .percent { display: flex; align-items: center; gap: .25rem; }
 .percent input { width: 5rem; text-align: right; }
 .badge { display: inline-block; margin-top: .4rem; font-size: .85rem; color: var(--muted); }
@@ -145,6 +171,27 @@ button.icon { padding: .4rem .6rem; line-height: 1; }
 .cell.crossed::after { opacity: .35; transform: scale(1); }
 .cell.crossed .cell-text { text-decoration: line-through; text-decoration-thickness: 2px; }
 .cell.win { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+
+/* counters: remaining taps badge (hidden on the last tap, the box then looks like a normal one) */
+.count {
+  position: absolute;
+  top: 4%;
+  right: 6%;
+  z-index: 2;
+  font-size: .8em;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.count[hidden] { display: none; }
+.hint { text-align: center; margin: .5rem 0 0; }
+.hint:empty { display: none; }
+
+.counters .settings { align-items: end; }
+.counters .settings label:first-child { flex: 0 0 auto; }
+.counters input[type="number"] { width: 6rem; }
+.counters.off label:not(.check) { opacity: .5; }
+code { font-family: ui-monospace, monospace; background: var(--line); padding: 0 .3em; border-radius: 4px; }
 
 .cell.free { font-weight: 800; letter-spacing: .05em; color: var(--accent); }
 .cell.free .cell-text { text-decoration: none; }

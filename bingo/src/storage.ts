@@ -28,7 +28,10 @@ export function remove(key: string): void {
 
 export interface PlayState {
   seed: number;
-  crossed: boolean[];
+  /** Taps per cell. A cell is crossed once hits >= its target. */
+  hits: number[];
+  /** Old format (before counters), migrated on load. */
+  crossed?: boolean[];
 }
 
 export const playKey = (id: string) => `bingo:play:${id}`;

@@ -1,5 +1,6 @@
 import type { BingoDef, Cell } from "./types.ts";
 import { categoryColor, h } from "./dom.ts";
+import { isActive } from "./generate.ts";
 
 /** Render a grid of cells. `onToggle` makes cells clickable (play mode). */
 export function renderGrid(
@@ -20,6 +21,7 @@ export function renderGrid(
         "aria-pressed": "false",
       },
       h("span", { class: "cell-text" }, free ? "FREE" : cell.text!),
+      cell.target > 1 ? h("span", { class: "count", "aria-hidden": "true" }, `×${cell.target}`) : null,
     );
     if (onToggle && !free) btn.addEventListener("click", () => onToggle(i));
     return btn;
@@ -34,7 +36,7 @@ export function renderLegend(def: BingoDef): HTMLElement {
     "ul",
     { class: "legend" },
     ...def.categories.map((c, i) =>
-      h("li", { style: `--cat:${categoryColor(i)}` }, c.name.trim() || `Category ${i + 1}`),
+      isActive(c) ? h("li", { style: `--cat:${categoryColor(i)}` }, c.name.trim() || `Category ${i + 1}`) : null,
     ),
   );
 }

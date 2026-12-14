@@ -4,6 +4,17 @@ export interface Category {
   percent: number;
   /** One sentence per entry. */
   items: string[];
+  /** Inactive categories are kept in the editor but ignored everywhere else. Missing = active. */
+  active?: boolean;
+}
+
+/** Give a random share of boxes a counter: they need `min`–`max` taps to be crossed. */
+export interface RandomCounters {
+  on: boolean;
+  /** Share of the eligible boxes (those without their own count), in percent. */
+  percent: number;
+  min: number;
+  max: number;
 }
 
 export interface BingoDef {
@@ -14,10 +25,14 @@ export interface BingoDef {
   /** Free centre square (only meaningful for odd sizes). */
   free: boolean;
   categories: Category[];
+  /** Optional, missing = off. */
+  random?: RandomCounters;
 }
 
 /** One cell of a generated grid. `text` is null for the free square. */
 export interface Cell {
   text: string | null;
   category: number; // index into categories, -1 for free square
+  /** Taps needed before the box is crossed (1 = normal box). */
+  target: number;
 }

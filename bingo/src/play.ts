@@ -1,6 +1,6 @@
 import type { BingoDef } from "./types.ts";
 import { copyText, flash, h } from "./dom.ts";
-import { completedLines, generate, randomSeed, validate } from "./generate.ts";
+import { MAX_COUNT, completedLines, hasFreeCell, generate, randomSeed, validate } from "./generate.ts";
 import { renderGrid, renderLegend } from "./grid.ts";
 import { type PlayState, load, playKey, save } from "./storage.ts";
 import { bingoId, decodeDef } from "./share.ts";
@@ -19,35 +19,70 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
   const key = playKey(bingoId(payload));
   const cellCount = def.size * def.size;
 
-  const freshState = (): PlayState => ({ seed: randomSeed(), crossed: Array(cellCount).fill(false) });
+  const freshState = (): PlayState => ({ seed: randomSeed(), hits: Array(cellCount).fill(0) });
   let state = load<PlayState>(key);
-  if (!state || typeof state.seed !== "number" || state.crossed?.length !== cellCount) state = freshState();
+  if (state && typeof state.seed === "number" && !state.hits && state.crossed?.length === cellCount) {
+    // migrate pre-counter saves: a crossed box becomes "fully hit"
+    state = { seed: state.seed, hits: state.crossed.map((c) => (c ? MAX_COUNT : 0)) };
+  }
+  if (!state || typeof state.seed !== "number" || state.hits?.length !== cellCount) state = freshState();
 
   const banner = h("p", { class: "banner", "aria-live": "polite" });
   const gridHost = h("div", { class: "grid-host" });
   let shownLines = -1;
 
+  const hint = h("p", { class: "hint muted small" });
+
   const draw = () => {
     const cells = generate(def, state!.seed);
+    const hits = state!.hits;
     cells.forEach((c, i) => {
-      if (c.text === null) state!.crossed[i] = true; // free square is always crossed
+      if (c.text === null) hits[i] = 1; // free square is always crossed
+      hits[i] = Math.min(hits[i], c.target);
     });
+    const isCrossed = (i: number) => hits[i] >= cells[i].target;
+    const hasCounters = cells.some((c) => c.target > 1);
+    hint.textContent = hasCounters
+      ? "Boxes marked ×N need N taps: the number counts down with each tap. Tapping a crossed box clears it; right-click or long-press undoes one tap."
+      : "";
 
     const { root, buttons } = renderGrid(def, cells, (i) => {
-      state!.crossed[i] = !state!.crossed[i];
+      hits[i] = isCrossed(i) ? 0 : hits[i] + 1;
       save(key, state);
       update();
     });
+    // undo one tap (right-click on desktop, long-press on most phones)
+    buttons.forEach((b, i) =>
+      b.addEventListener("contextmenu", (e) => {
+        if (cells[i].text === null) return;
+        e.preventDefault();
+        if (hits[i] > 0) {
+          hits[i]--;
+          save(key, state);
+          update();
+        }
+      }),
+    );
 
     const update = () => {
-      const done = completedLines(def.size, state!.crossed);
+      const crossed = cells.map((_, i) => isCrossed(i));
+      const done = completedLines(def.size, crossed);
       const winning = new Set(done.flat());
       buttons.forEach((b, i) => {
-        b.classList.toggle("crossed", state!.crossed[i]);
+        const t = cells[i].target;
+        b.classList.toggle("crossed", crossed[i]);
         b.classList.toggle("win", winning.has(i));
-        b.setAttribute("aria-pressed", String(state!.crossed[i]));
+        b.setAttribute("aria-pressed", String(crossed[i]));
+        if (t > 1) {
+          // countdown: ×4 → ×3 → ×2 → plain box (last tap crosses it)
+          const left = t - hits[i];
+          const badge = b.querySelector<HTMLElement>(".count")!;
+          badge.textContent = `×${left}`;
+          badge.hidden = left <= 1;
+          b.setAttribute("aria-label", left > 1 ? `${cells[i].text}, ${left} taps left` : cells[i].text!);
+        }
       });
-      const all = state!.crossed.every(Boolean);
+      const all = crossed.every(Boolean);
       banner.textContent = all ? "FULL CARD! 🎉" : done.length > 0 ? `BINGO!${done.length > 1 ? ` ×${done.length}` : ""}` : "";
       banner.classList.toggle("show", done.length > 0);
       if (shownLines >= 0 && done.length > shownLines) {
@@ -81,8 +116,8 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
         h("button", {
           type: "button",
           onclick: () => {
-            if (state!.crossed.some(Boolean) && !confirm("Clear all your crossed boxes?")) return;
-            state!.crossed.fill(false);
+            if (state!.hits.some((x, i) => x > 0 && !(hasFreeCell(def) && i === Math.floor(cellCount / 2))) && !confirm("Clear all your crossed boxes?")) return;
+            state!.hits.fill(0);
             draw();
           },
         }, "Clear"),
@@ -99,6 +134,7 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
     banner,
     gridHost,
     renderLegend(def),
+    hint,
     h(
       "footer",
       { class: "foot" },

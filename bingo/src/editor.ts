@@ -1,6 +1,6 @@
 import type { BingoDef, Category } from "./types.ts";
 import { categoryColor, copyText, flash, h } from "./dom.ts";
-import { MAX_SIZE, MIN_SIZE, cleanItems, generate, playableCells, randomSeed, validate } from "./generate.ts";
+import { DEFAULT_RANDOM, MAX_COUNT, MAX_SIZE, MIN_SIZE, cleanItems, autoBalance, effectivePercents, generate, isActive, parseItems, playableCells, randomSeed, validate } from "./generate.ts";
 import { renderGrid, renderLegend } from "./grid.ts";
 import { DRAFT_KEY, load, save } from "./storage.ts";
 import { encodeDef, shareUrl } from "./share.ts";
@@ -24,7 +24,7 @@ const EXAMPLE: BingoDef = {
         "“Sorry, go ahead”",
         "Someone joins late",
         "“Circle back”",
-        "Dog barks in background",
+        "Dog barks in background x2",
         "“Can everyone hear me?”",
         "Frozen video",
         "“Let's sync on that”",
@@ -36,7 +36,7 @@ const EXAMPLE: BingoDef = {
       percent: 30,
       items: [
         "Mentions Q4",
-        "“Synergy”",
+        "“Synergy” x3",
         "Asks for a volunteer",
         "Shares a slide with tiny text",
         "“Low-hanging fruit”",
@@ -71,6 +71,7 @@ export function setDraft(def: BingoDef): void {
 
 export function renderEditor(app: HTMLElement): void {
   let def: BingoDef = load<BingoDef>(DRAFT_KEY) ?? freshDraft();
+  def.random = { ...DEFAULT_RANDOM, ...def.random };
 
   const status = h("div", { class: "status", "aria-live": "polite" });
   const preview = h("div", { class: "preview" });
@@ -85,11 +86,19 @@ export function renderEditor(app: HTMLElement): void {
 
   const refresh = () => {
     const v = validate(def);
-    const total = def.categories.reduce((a, c) => a + (Number.isFinite(c.percent) ? c.percent : 0), 0);
-    def.categories.forEach((_, i) => {
+    const total = effectivePercents(def).reduce((a, b) => a + b, 0);
+    def.categories.forEach((c, i) => {
       const b = badges[i];
       if (!b) return;
-      b.textContent = `${v.counts[i]} cell${v.counts[i] === 1 ? "" : "s"} · ${v.available[i]} sentence${v.available[i] === 1 ? "" : "s"}`;
+      if (!isActive(c)) {
+        b.textContent = `Off · ${v.available[i]} sentence${v.available[i] === 1 ? "" : "s"}`;
+        b.classList.remove("bad");
+        return;
+      }
+      const counted = parseItems(c.items).filter((it) => it.count > 1).length;
+      b.textContent =
+        `${v.counts[i]} cell${v.counts[i] === 1 ? "" : "s"} · ${v.available[i]} sentence${v.available[i] === 1 ? "" : "s"}` +
+        (counted ? ` · ${counted} with a counter` : "");
       b.classList.toggle("bad", v.counts[i] > v.available[i]);
     });
     status.replaceChildren(
@@ -123,11 +132,14 @@ export function renderEditor(app: HTMLElement): void {
 
   const createLink = async () => {
     if (!validate(def).ok) return;
-    // Store cleaned sentences only, keeps links shorter.
+    // Store active categories and cleaned sentences only, keeps links shorter.
     const clean: BingoDef = {
       ...def,
       title: def.title.trim(),
-      categories: def.categories.map((c) => ({ ...c, name: c.name.trim(), items: cleanItems(c.items) })),
+      categories: def.categories
+        .filter(isActive)
+        .map((c) => ({ name: c.name.trim(), percent: c.percent, items: cleanItems(c.items) })),
+      random: def.random?.on && def.random.percent > 0 ? def.random : undefined,
     };
     const url = shareUrl(await encodeDef(clean));
     const input = h("input", { type: "text", readonly: true, value: url, "aria-label": "Share link" });
@@ -145,12 +157,26 @@ export function renderEditor(app: HTMLElement): void {
   const categoryCard = (c: Category, i: number) => {
     const badge = h("span", { class: "badge" });
     badges[i] = badge;
+    const on = isActive(c);
     return h(
       "fieldset",
-      { class: "category", style: `--cat:${categoryColor(i)}` },
+      { class: "category" + (on ? "" : " off"), style: `--cat:${categoryColor(i)}` },
       h(
         "div",
         { class: "row" },
+        h("button", {
+          type: "button",
+          class: "switch",
+          role: "switch",
+          "aria-checked": String(on),
+          title: on ? "Category is on: click to leave it out" : "Category is off: click to use it",
+          "aria-label": "Use this category",
+          onclick: () => {
+            c.active = !on;
+            save(DRAFT_KEY, def);
+            draw();
+          },
+        }),
         h("input", {
           type: "text",
           class: "cat-name",
@@ -169,7 +195,7 @@ export function renderEditor(app: HTMLElement): void {
             type: "number",
             min: 0,
             max: 100,
-            step: 1,
+            step: "any",
             value: c.percent,
             "aria-label": "Percentage",
             oninput: (e: Event) => {
@@ -193,7 +219,7 @@ export function renderEditor(app: HTMLElement): void {
       ),
       h("textarea", {
         rows: 6,
-        placeholder: "One sentence per line",
+        placeholder: "One sentence per line.\nEnd a line with x3 to need 3 taps.",
         "aria-label": "Sentences, one per line",
         value: c.items.join("\n"),
         oninput: (e: Event) => {
@@ -202,6 +228,61 @@ export function renderEditor(app: HTMLElement): void {
         },
       }),
       badge,
+    );
+  };
+
+  const randomPanel = () => {
+    const r = def.random!;
+    const num = (field: "percent" | "min" | "max", label: string, min: number, max: number) =>
+      h(
+        "label",
+        {},
+        label,
+        h("input", {
+          type: "number",
+          min,
+          max,
+          step: 1,
+          value: r[field],
+          disabled: !r.on,
+          oninput: (e: Event) => {
+            r[field] = (e.target as HTMLInputElement).valueAsNumber;
+            commit();
+          },
+        }),
+      );
+    return h(
+      "section",
+      { class: "counters" + (r.on ? "" : " off") },
+      h("h2", {}, "Counters"),
+      h(
+        "p",
+        { class: "muted small" },
+        "Some boxes can need several taps before they're crossed. Set it per sentence by ending the line with ",
+        h("code", {}, "x3"),
+        ", or give a random share of the other boxes a random count:",
+      ),
+      h(
+        "div",
+        { class: "settings" },
+        h(
+          "label",
+          { class: "check" },
+          h("input", {
+            type: "checkbox",
+            checked: r.on,
+            onchange: (e: Event) => {
+              r.on = (e.target as HTMLInputElement).checked;
+              save(DRAFT_KEY, def);
+              draw();
+            },
+          }),
+          "Random counters",
+        ),
+        num("percent", "% of boxes", 0, 100),
+        num("min", "Min taps", 1, MAX_COUNT),
+        num("max", "Max taps", 1, MAX_COUNT),
+      ),
     );
   };
 
@@ -295,16 +376,33 @@ export function renderEditor(app: HTMLElement): void {
         }, "+ Add category"),
         h("button", {
           type: "button",
-          disabled: def.categories.length === 0,
+          disabled: !def.categories.some(isActive),
           onclick: () => {
-            const n = def.categories.length;
+            const active = def.categories.filter(isActive);
+            const n = active.length;
             const base = Math.floor(100 / n);
-            def.categories.forEach((c, i) => (c.percent = base + (i < 100 - base * n ? 1 : 0)));
+            active.forEach((c, i) => (c.percent = base + (i < 100 - base * n ? 1 : 0)));
             save(DRAFT_KEY, def);
             draw();
           },
-        }, "Split % evenly"),
+        }, "Split % evenly (active)"),
+        h("button", {
+          type: "button",
+          title: "Spread cells as evenly as possible without asking a category for more sentences than it has",
+          disabled: !def.categories.some(isActive),
+          onclick: () => {
+            const p = autoBalance(def);
+            if (!p) {
+              alert(`Not enough sentences: the active categories need at least ${playableCells(def)} in total.`);
+              return;
+            }
+            def.categories.forEach((c, i) => (c.percent = p[i]));
+            save(DRAFT_KEY, def);
+            draw();
+          },
+        }, "Auto balance"),
       ),
+      randomPanel(),
       status,
       h("div", { class: "row actions" }, h("button", { type: "button", onclick: showPreview }, "Preview a grid"), createBtn),
       shareOut,
