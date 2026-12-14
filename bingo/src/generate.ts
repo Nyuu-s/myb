@@ -130,7 +130,7 @@ export function validate(def: BingoDef): Validation {
     const int = (x: number) => Number.isInteger(x);
     if (!(r.percent >= 0 && r.percent <= 100)) errors.push("Random counters: % of boxes must be 0–100.");
     if (!int(r.min) || !int(r.max) || r.min < 1 || r.max > MAX_COUNT || r.min > r.max) {
-      errors.push(`Random counters: range must be whole numbers with 1 ≤ min ≤ max ≤ ${MAX_COUNT}.`);
+      errors.push(`Random counters: min and max must be whole numbers from 1 to ${MAX_COUNT}, and min can't be above max.`);
     }
   }
 

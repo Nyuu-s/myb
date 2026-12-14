@@ -27,6 +27,14 @@ export interface BingoDef {
   categories: Category[];
   /** Optional, missing = off. */
   random?: RandomCounters;
+  /** Category colour as the whole cell background instead of an underline. Missing = underline. */
+  fill?: boolean;
+  /** Accent colour (banner, FREE, counters, marks) as #rrggbb. Missing = default pink. */
+  accent?: string;
+  /** Font name from the picker (see fonts.ts). Missing = Fredoka. */
+  font?: string;
+  /** Snow on the title. */
+  snow?: boolean;
 }
 
 /** One cell of a generated grid. `text` is null for the free square. */

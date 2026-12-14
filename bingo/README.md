@@ -9,10 +9,20 @@ Customizable bingo with no accounts and no server.
   of the grid. "Split % evenly" shares the 100% between the active ones; "Auto balance"
   spreads cells as evenly as possible while never asking a category for more sentences than
   it has, so it works whenever the active categories have enough sentences in total.
+- **Colours**: categories are shown as an underline (default) or as a filled background
+  ("Category colour" in the editor), and an accent colour picker sets the pink used for the
+  banner, FREE, counters and marks. Both are part of the share link.
+- **Font**: Fredoka by default; the editor's "Font" menu lets you try others from a fixed list
+  (`src/fonts.ts`, loaded from Google Fonts on demand). Part of the share link.
+- **Snowy title**: optional snow caps on the title (`src/snow.ts`). Each word is rendered
+  off-screen, the top edge of every letter is traced, and puffy blobs + random drips are drawn
+  on a canvas over it. Works with any font and redraws on resize / font load.
 - **Counters**: a box can need several taps before it's crossed. End a sentence with `x3`
   (or `×3`) to set it, and/or turn on *Random counters* to give a % of the other boxes a
   random count between min and max. The badge counts down (×4 → ×3 → ×2) and the box then
   looks like a normal one until the last tap crosses it. Right-click / long-press undoes one tap.
+- **Save / Import**: "Save" downloads the whole draft (inactive categories included) as a
+  `.bingo.json` file; "Import" loads one back into the editor.
 - **Share**: the whole bingo is compressed into the link's `#fragment`, so any static host works.
 - **Play**: everyone who opens the link gets their own shuffle (seeded PRNG). The seed
   and crossed boxes are saved in localStorage, so a reload keeps the same grid and marks.

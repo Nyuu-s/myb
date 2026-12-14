@@ -27,7 +27,7 @@ export function renderGrid(
     return btn;
   });
 
-  const root = h("div", { class: "grid", style: `--n:${def.size}` }, ...buttons);
+  const root = h("div", { class: "grid" + (def.fill ? " fill" : ""), style: `--n:${def.size}` }, ...buttons);
   return { root, buttons };
 }
 

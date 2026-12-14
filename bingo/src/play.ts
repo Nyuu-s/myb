@@ -1,5 +1,8 @@
 import type { BingoDef } from "./types.ts";
-import { copyText, flash, h } from "./dom.ts";
+import { applyAccent, copyText, flash, h } from "./dom.ts";
+import { applyFont } from "./fonts.ts";
+import { snowify } from "./snow.ts";
+import { partyIcon } from "./icons.ts";
 import { MAX_COUNT, completedLines, hasFreeCell, generate, randomSeed, validate } from "./generate.ts";
 import { renderGrid, renderLegend } from "./grid.ts";
 import { type PlayState, load, playKey, save } from "./storage.ts";
@@ -15,6 +18,8 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
   }
   const v = validate(def);
   if (!v.ok) return showError(app, v.errors.join(" "));
+  applyAccent(app, def.accent); // ignored unless it's a valid #rrggbb
+  applyFont(app, def.font); // ignored unless it's in the FONTS list
 
   const key = playKey(bingoId(payload));
   const cellCount = def.size * def.size;
@@ -83,7 +88,8 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
         }
       });
       const all = crossed.every(Boolean);
-      banner.textContent = all ? "FULL CARD! 🎉" : done.length > 0 ? `BINGO!${done.length > 1 ? ` ×${done.length}` : ""}` : "";
+      if (all) banner.replaceChildren("FULL CARD! ", partyIcon());
+      else banner.textContent = done.length > 0 ? `BINGO!${done.length > 1 ? ` ×${done.length}` : ""}` : "";
       banner.classList.toggle("show", done.length > 0);
       if (shownLines >= 0 && done.length > shownLines) {
         banner.classList.remove("pop");
@@ -99,6 +105,9 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
     save(key, state);
   };
 
+  const title = h("h1", {}, def.title);
+  if (def.snow) snowify(title, def.title);
+
   const copyBtn = h("button", { type: "button" }, "Copy link");
   copyBtn.addEventListener("click", async () =>
     flash(copyBtn, (await copyText(location.href)) ? "Copied!" : "Copy failed"),
@@ -108,7 +117,7 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
     h(
       "header",
       { class: "top" },
-      h("h1", {}, def.title),
+      title,
       h(
         "div",
         { class: "row" },
@@ -155,6 +164,8 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
 }
 
 function showError(app: HTMLElement, msg: string): void {
+  applyAccent(app, undefined);
+  applyFont(app, undefined);
   app.replaceChildren(
     h("header", { class: "top" }, h("h1", {}, "Can't open this bingo")),
     h("p", { class: "errors" }, msg),

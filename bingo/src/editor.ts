@@ -1,5 +1,9 @@
 import type { BingoDef, Category } from "./types.ts";
-import { categoryColor, copyText, flash, h } from "./dom.ts";
+import { DEFAULT_ACCENT, applyAccent, categoryColor, copyText, flash, h } from "./dom.ts";
+import { DEFAULT_FONT, FONTS, applyFont } from "./fonts.ts";
+import { snowify } from "./snow.ts";
+import { closeIcon, resetIcon, snowflakeIcon } from "./icons.ts";
+import { downloadBingo, parseBingo, pickFile } from "./bingofile.ts";
 import { DEFAULT_RANDOM, MAX_COUNT, MAX_SIZE, MIN_SIZE, cleanItems, autoBalance, effectivePercents, generate, isActive, parseItems, playableCells, randomSeed, validate } from "./generate.ts";
 import { renderGrid, renderLegend } from "./grid.ts";
 import { DRAFT_KEY, load, save } from "./storage.ts";
@@ -10,6 +14,7 @@ const EXAMPLE: BingoDef = {
   title: "Monday meeting bingo",
   size: 5,
   free: true,
+  snow: true,
   categories: [
     {
       name: "Classics",
@@ -116,6 +121,16 @@ export function renderEditor(app: HTMLElement): void {
     shareOut.replaceChildren();
   };
 
+  const previewTitle = () => {
+    const t = h("h1", { class: "preview-title" }, def.title);
+    if (def.snow) snowify(t, def.title);
+    return t;
+  };
+
+  const showPreviewIfShown = () => {
+    if (preview.querySelector(".grid")) showPreview();
+  };
+
   const showPreview = () => {
     const v = validate(def);
     if (!v.ok) {
@@ -125,6 +140,7 @@ export function renderEditor(app: HTMLElement): void {
     const { root } = renderGrid(def, generate(def, randomSeed()));
     preview.replaceChildren(
       h("h3", {}, "Preview (each player gets their own shuffle)"),
+      previewTitle(),
       root,
       renderLegend(def),
     );
@@ -140,6 +156,10 @@ export function renderEditor(app: HTMLElement): void {
         .filter(isActive)
         .map((c) => ({ name: c.name.trim(), percent: c.percent, items: cleanItems(c.items) })),
       random: def.random?.on && def.random.percent > 0 ? def.random : undefined,
+      fill: def.fill || undefined,
+      accent: def.accent || undefined,
+      font: def.font && def.font !== DEFAULT_FONT ? def.font : undefined,
+      snow: def.snow || undefined,
     };
     const url = shareUrl(await encodeDef(clean));
     const input = h("input", { type: "text", readonly: true, value: url, "aria-label": "Share link" });
@@ -215,7 +235,7 @@ export function renderEditor(app: HTMLElement): void {
             save(DRAFT_KEY, def);
             draw();
           },
-        }, "✕"),
+        }, closeIcon()),
       ),
       h("textarea", {
         rows: 6,
@@ -288,6 +308,9 @@ export function renderEditor(app: HTMLElement): void {
 
   const draw = () => {
     badges.length = 0;
+    def.random = { ...DEFAULT_RANDOM, ...def.random }; // drafts from older versions / "Start blank" have none
+    applyAccent(app, def.accent);
+    applyFont(app, def.font);
     const sizeSelect = h(
       "select",
       {
@@ -310,6 +333,32 @@ export function renderEditor(app: HTMLElement): void {
         "header",
         { class: "top" },
         h("h1", {}, "Make a bingo"),
+        h("button", {
+          type: "button",
+          class: "link",
+          title: "Download this bingo as a .json file",
+          onclick: () => downloadBingo(def),
+        }, "Save"),
+        h("button", {
+          type: "button",
+          class: "link",
+          title: "Load a bingo from a .json file saved with Save",
+          onclick: async () => {
+            const text = await pickFile();
+            if (text === null) return;
+            let imported: BingoDef;
+            try {
+              imported = parseBingo(text);
+            } catch (e) {
+              alert((e as Error).message);
+              return;
+            }
+            if (!confirm(`Replace your current draft with “${imported.title || "untitled"}”?`)) return;
+            def = imported;
+            save(DRAFT_KEY, def);
+            draw();
+          },
+        }, "Import"),
         h("button", {
           type: "button",
           class: "link",
@@ -360,12 +409,92 @@ export function renderEditor(app: HTMLElement): void {
           }),
           "Free centre",
         ),
+        h(
+          "label",
+          {},
+          "Category colour",
+          h(
+            "select",
+            {
+              onchange: (e: Event) => {
+                def.fill = (e.target as HTMLSelectElement).value === "fill";
+                save(DRAFT_KEY, def);
+                showPreviewIfShown();
+              },
+            },
+            h("option", { value: "line", selected: !def.fill }, "Underline"),
+            h("option", { value: "fill", selected: !!def.fill }, "Filled"),
+          ),
+        ),
+        h(
+          "label",
+          {},
+          "Font",
+          h(
+            "select",
+            {
+              onchange: (e: Event) => {
+                def.font = (e.target as HTMLSelectElement).value;
+                applyFont(app, def.font);
+                save(DRAFT_KEY, def);
+              },
+            },
+            ...FONTS.map((f) =>
+              h("option", { value: f.name, selected: f.name === (def.font ?? DEFAULT_FONT) }, f.name),
+            ),
+          ),
+        ),
+        h(
+          "label",
+          { class: "check" },
+          h("input", {
+            type: "checkbox",
+            checked: !!def.snow,
+            onchange: (e: Event) => {
+              def.snow = (e.target as HTMLInputElement).checked;
+              save(DRAFT_KEY, def);
+              showPreviewIfShown();
+            },
+          }),
+          "Snowy title ",
+          snowflakeIcon(),
+        ),
+        h(
+          "label",
+          {},
+          "Accent colour",
+          h(
+            "span",
+            { class: "accent-pick" },
+            h("input", {
+              type: "color",
+              value: def.accent ?? DEFAULT_ACCENT,
+              "aria-label": "Accent colour",
+              oninput: (e: Event) => {
+                def.accent = (e.target as HTMLInputElement).value;
+                applyAccent(app, def.accent);
+                save(DRAFT_KEY, def);
+              },
+            }),
+            h("button", {
+              type: "button",
+              class: "icon",
+              title: "Back to the default pink",
+              "aria-label": "Reset accent colour",
+              onclick: () => {
+                delete def.accent;
+                save(DRAFT_KEY, def);
+                draw();
+              },
+            }, resetIcon()),
+          ),
+        ),
       ),
       h("h2", {}, "Categories"),
       h("div", { class: "categories" }, ...def.categories.map(categoryCard)),
       h(
         "div",
-        { class: "row" },
+        { class: "row cat-actions" },
         h("button", {
           type: "button",
           onclick: () => {

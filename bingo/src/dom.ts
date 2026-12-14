@@ -19,6 +19,26 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+export const DEFAULT_ACCENT = "#d6336c";
+
+export function isHexColor(v: unknown): v is string {
+  return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+}
+
+/** Set (or clear, to fall back to the theme pink) the accent colour on an element. */
+export function applyAccent(el: HTMLElement, color: string | undefined): void {
+  if (!isHexColor(color)) {
+    el.style.removeProperty("--accent");
+    el.style.removeProperty("--on-accent");
+    return;
+  }
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
+  const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  el.style.setProperty("--accent", color);
+  el.style.setProperty("--on-accent", lum > 0.4 ? "#1d1b18" : "#fff"); // readable text on accent buttons
+}
+
 /** Distinct, readable colour per category index. */
 export function categoryColor(i: number): string {
   const hue = (i * 137.508 + 200) % 360; // golden-angle spacing
