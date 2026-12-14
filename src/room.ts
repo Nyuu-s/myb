@@ -1,12 +1,14 @@
 import type { BingoDef, Cell } from "./types.ts";
+import { langSwitch } from "./langswitch.ts";
+import { L, serverMessage } from "./i18n.ts";
 import { ApiError, type Identity, type RemotePlayer, endRoom, fetchBingo, join, pushState, removePlayer, subscribe } from "./api.ts";
 import { applyAccent, h } from "./dom.ts";
 import { applyFont } from "./fonts.ts";
 import { completedLines, generate } from "./generate.ts";
 import { renderGrid } from "./grid.ts";
-import { closeIcon } from "./icons.ts";
+import { chevronIcon, closeIcon } from "./icons.ts";
 import { loadPlayState, mountGame, showError } from "./play.ts";
-import { snowify } from "./snow.ts";
+import { decorateTitle, startAmbient, stopAmbient } from "./themes.ts";
 import { hostKey, load, remove, save } from "./storage.ts";
 
 // Live room (#b=<id>): the bingo lives on the server, every player joins with a
@@ -27,7 +29,7 @@ export function leaveRoom(): void {
 /** Re-open the room, e.g. after leaving it. `notice` is shown on the join screen. */
 export async function renderRoom(app: HTMLElement, id: string, notice?: string): Promise<void> {
   leaveRoom();
-  app.replaceChildren(h("p", { class: "muted" }, "Loading bingo…"));
+  app.replaceChildren(h("p", { class: "muted" }, L().room.loading));
   let def: BingoDef, players: RemotePlayer[];
   try {
     ({ def, players } = await fetchBingo(id));
@@ -35,8 +37,8 @@ export async function renderRoom(app: HTMLElement, id: string, notice?: string):
     return showError(
       app,
       e instanceof ApiError && e.status === 404
-        ? "This bingo doesn't exist (anymore). Check the link."
-        : "Can't reach the bingo server right now. Try again in a moment.",
+        ? L().room.notFound
+        : L().room.unreachable,
     );
   }
 
@@ -45,7 +47,7 @@ export async function renderRoom(app: HTMLElement, id: string, notice?: string):
     // the server doesn't know this player anymore (they left or the host removed them)
     forgetMe(id);
     me = null;
-    notice ??= "You're no longer in this room. Join again to play.";
+    notice ??= L().room.noLonger;
   }
   if (!me) return renderJoin(app, id, def, players, notice);
   startGame(app, id, def, players, me);
@@ -58,14 +60,15 @@ function forgetMe(id: string): void {
 
 function renderEnded(app: HTMLElement, id: string): void {
   leaveRoom();
+  stopAmbient();
   forgetMe(id);
   remove(hostKey(id));
   applyAccent(app, undefined);
   applyFont(app, undefined);
   app.replaceChildren(
-    h("header", { class: "top" }, h("h1", {}, "This room has ended")),
-    h("p", {}, "The host closed this bingo. Thanks for playing!"),
-    h("p", {}, h("a", { href: "#" }, "Make your own bingo")),
+    h("header", { class: "top" }, h("h1", {}, L().room.endedTitle)),
+    h("p", {}, L().room.endedText),
+    h("p", {}, h("a", { href: "#" }, L().common.makeOwn)),
   );
 }
 
@@ -76,17 +79,17 @@ function endRoomButton(app: HTMLElement, id: string): HTMLButtonElement | null {
   return h("button", {
     type: "button",
     class: "danger",
-    title: "You created this room: end it for everyone",
+    title: L().room.endRoomTitle,
     onclick: async () => {
-      if (!confirm("End this room for everyone? All cards are deleted and the link stops working.")) return;
+      if (!confirm(L().room.confirmEnd)) return;
       try {
         await endRoom(id, token);
         renderEnded(app, id);
       } catch (e) {
-        alert((e as Error).message);
+        alert(serverMessage((e as Error).message));
       }
     },
-  }, "End room");
+  }, L().room.endRoom);
 }
 
 // ---------- join screen ----------
@@ -95,20 +98,21 @@ function renderJoin(app: HTMLElement, id: string, def: BingoDef, players: Remote
   applyAccent(app, def.accent);
   applyFont(app, def.font);
   const title = h("h1", {}, def.title);
-  if (def.snow) snowify(title, def.title);
+  decorateTitle(title, def);
+  startAmbient(def);
 
   const input = h("input", {
     type: "text",
     maxlength: 24,
-    placeholder: "Your name",
-    "aria-label": "Your name",
+    placeholder: L().room.yourName,
+    "aria-label": L().room.yourName,
     autocomplete: "nickname",
     value: load<string>("bingo:lastName") ?? "",
   });
   const error = h("p", { class: "errors", "aria-live": "polite" });
-  const button = h("button", { type: "submit", class: "primary" }, "Join");
+  const button = h("button", { type: "submit", class: "primary" }, L().room.join);
 
-  const form = h("form", { class: "join" }, h("label", {}, "Pick a name so the others can see your card"), h("div", { class: "row" }, input, button), error);
+  const form = h("form", { class: "join" }, h("label", {}, L().room.pickName), h("div", { class: "row" }, input, button), error);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = input.value.trim();
@@ -121,7 +125,7 @@ function renderJoin(app: HTMLElement, id: string, def: BingoDef, players: Remote
       const fresh = await fetchBingo(id).catch(() => ({ def, players }));
       startGame(app, id, fresh.def, fresh.players, me);
     } catch (err) {
-      error.textContent = (err as Error).message;
+      error.textContent = serverMessage((err as Error).message);
       button.disabled = false;
     }
   });
@@ -131,8 +135,9 @@ function renderJoin(app: HTMLElement, id: string, def: BingoDef, players: Remote
     ...(notice ? [h("p", { class: "notice" }, notice)] : []),
     form,
     players.length
-      ? h("p", { class: "muted small" }, `Already playing: ${players.map((p) => p.name).join(", ")}`)
-      : h("p", { class: "muted small" }, "You're the first one here."),
+      ? h("p", { class: "muted small" }, L().room.alreadyPlaying(players.map((p) => p.name).join(", ")))
+      : h("p", { class: "muted small" }, L().room.first),
+    h("footer", { class: "foot" }, langSwitch()),
   );
   input.focus();
 }
@@ -177,7 +182,7 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
         // player or room deleted while we were away
-        return exit("You're no longer in this room. Join again to play.");
+        return exit(L().room.noLonger);
       }
       pending ??= { seed, hits };
       timer = window.setTimeout(flush, 2000);
@@ -192,8 +197,11 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
   // --- players panel ---
   const list = h("ul", { class: "players" });
   const viewer = h("div", { class: "viewer" });
-  const status = h("span", { class: "live-status" });
+  const status = h("span", { class: "live-status", "data-offline": L().room.reconnecting });
   const toasts = h("div", { class: "toasts", "aria-live": "polite" });
+  // phones: the panel is a bar at the bottom; this button opens/closes it
+  const barText = h("span", { class: "bar-text" });
+  const barToggle = h("button", { type: "button", class: "room-toggle", "aria-expanded": "false" }, barText, chevronIcon());
   let viewing: string | null = null;
   const lastLines = new Map<string, number>();
 
@@ -222,20 +230,20 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
     list.replaceChildren(
       ...rows.map(({ p, pr }) => {
         const isMe = p.id === identity.playerId;
-        const state = !pr ? "Not started" : pr.full ? "FULL CARD" : pr.lines ? `BINGO${pr.lines > 1 ? ` ×${pr.lines}` : ""}` : `${pr.done}/${pr.playable}`;
+        const state = !pr ? L().room.notStarted : pr.full ? L().room.fullCard : pr.lines ? L().room.bingo(pr.lines) : `${pr.done}/${pr.playable}`;
         const kick =
           hostToken && !isMe
             ? h("button", {
                 type: "button",
                 class: "icon kick",
-                title: `Remove ${p.name} from the room`,
-                "aria-label": `Remove ${p.name}`,
+                title: L().room.remove(p.name),
+                "aria-label": L().room.removeLabel(p.name),
                 onclick: async () => {
-                  if (!confirm(`Remove ${p.name} from the room? Their card is deleted.`)) return;
+                  if (!confirm(L().room.confirmRemove(p.name))) return;
                   try {
                     await removePlayer(id, p.id, { hostToken });
                   } catch (e) {
-                    alert((e as Error).message);
+                    alert(serverMessage((e as Error).message));
                   }
                 },
               }, closeIcon())
@@ -249,15 +257,15 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
               type: "button",
               class: "player" + (viewing === p.id ? " active" : "") + (pr && pr.lines ? " won" : ""),
               "aria-pressed": String(viewing === p.id),
-              title: isMe ? "That's you" : `See ${p.name}'s card`,
+              title: isMe ? L().room.thatsYou : L().room.seeCard(p.name),
               onclick: () => {
                 viewing = viewing === p.id || isMe ? null : p.id;
                 renderList();
                 renderViewer();
               },
             },
-            h("span", { class: "dot" + (p.online || isMe ? " on" : ""), title: p.online || isMe ? "Online" : "Offline" }),
-            h("span", { class: "pname" }, p.name, isMe ? h("span", { class: "muted" }, " (you)") : null),
+            h("span", { class: "dot" + (p.online || isMe ? " on" : ""), title: p.online || isMe ? L().room.online : L().room.offline }),
+            h("span", { class: "pname" }, p.name, isMe ? h("span", { class: "muted" }, L().room.you) : null),
             h("span", { class: "bar" }, h("span", { style: `width:${pr ? Math.round((pr.done / pr.playable) * 100) : 0}%` })),
             h("span", { class: "pstate" }, state),
           ),
@@ -265,7 +273,10 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
         );
       }),
     );
-    status.textContent = `${online} online · ${players.size} player${players.size === 1 ? "" : "s"}`;
+    status.textContent = L().room.status(online, players.size);
+    const leader = rows[0];
+    const lead = leader?.pr?.full ? L().room.lead(leader.p.name, L().room.fullCard) : leader?.pr?.lines ? L().room.lead(leader.p.name, L().room.bingo(1)) : "";
+    barText.textContent = L().room.bar(online, lead);
   };
 
   const renderViewer = () => {
@@ -273,7 +284,7 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
     const pr = p ? progress(p) : null;
     if (!p) return viewer.replaceChildren();
     if (!pr) {
-      viewer.replaceChildren(h("p", { class: "muted" }, `${p.name} hasn't started yet.`));
+      viewer.replaceChildren(h("p", { class: "muted" }, L().room.notStartedYet(p.name)));
       return;
     }
     const { root, buttons } = renderGrid(def, pr.cells);
@@ -294,11 +305,11 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
       h(
         "div",
         { class: "viewer-head" },
-        h("h3", {}, `${p.name}'s card`),
+        h("h3", {}, L().room.cardOf(p.name)),
         h("button", {
           type: "button",
           class: "icon",
-          "aria-label": "Close",
+          "aria-label": L().common.close,
           onclick: () => {
             viewing = null;
             renderList();
@@ -316,8 +327,8 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
     const before = lastLines.get(p.id);
     if (pr) {
       if (before !== undefined && p.id !== identity.playerId) {
-        if (pr.full && before < 2 * def.size + 2) toast(`${p.name} filled the whole card!`);
-        else if (pr.lines > before) toast(`${p.name} got BINGO!`);
+        if (pr.full && before < 2 * def.size + 2) toast(L().room.filledCard(p.name));
+        else if (pr.lines > before) toast(L().room.gotBingo(p.name));
       }
       lastLines.set(p.id, pr.full ? 2 * def.size + 2 : pr.lines);
     }
@@ -347,13 +358,13 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
       },
       left: ({ id: pid, by }) => {
         if (pid === identity.playerId) {
-          return exit(by === "host" ? "The host removed you from this room." : "You left the room.");
+          return exit(by === "host" ? L().room.removedByHost : L().room.youLeft);
         }
         const p = players.get(pid);
         players.delete(pid);
         lastLines.delete(pid);
         if (viewing === pid) viewing = null;
-        if (p) toast(by === "host" ? `${p.name} was removed` : `${p.name} left`);
+        if (p) toast(by === "host" ? L().room.wasRemoved(p.name) : L().room.left(p.name));
         renderList();
         renderViewer();
       },
@@ -373,18 +384,18 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
   const panel = h(
     "section",
     { class: "room" },
-    h("div", { class: "room-head" }, h("h2", {}, "Players"), status, endRoomButton(app, id)),
+    h("div", { class: "room-head" }, barToggle, h("h2", {}, L().room.players), status, endRoomButton(app, id)),
     list,
     viewer,
     h(
       "p",
       { class: "muted small" },
-      `Playing as ${identity.name}. `,
+      L().room.playingAs(identity.name),
       h("button", {
         type: "button",
         class: "link",
         onclick: async () => {
-          if (!confirm("Leave this room? Your card is removed from the list. You can join again later (with any name).")) return;
+          if (!confirm(L().room.confirmLeave)) return;
           gone = true; // don't push anything after this
           clearTimeout(timer);
           try {
@@ -392,15 +403,20 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
           } catch (e) {
             if (!(e instanceof ApiError && e.status === 404)) {
               gone = false;
-              return alert((e as Error).message);
+              return alert(serverMessage((e as Error).message));
             }
           }
           gone = false;
-          exit("You left the room.");
+          exit(L().room.youLeft);
         },
-      }, "Leave room"),
+      }, L().room.leave),
     ),
   );
+
+  barToggle.addEventListener("click", () => {
+    const open = panel.classList.toggle("open");
+    barToggle.setAttribute("aria-expanded", String(open));
+  });
 
   mountGame(app, def, {
     storageKey: stateKey(id),

@@ -14,7 +14,7 @@ const def: BingoDef = {
   fill: true,
   accent: "#c92a2a",
   font: "Nunito",
-  snow: true,
+  theme: "winter",
 };
 
 test("share links round-trip (compressed, URL-safe)", async () => {
@@ -59,4 +59,12 @@ test("imported files are cleaned", () => {
 test("non-bingo files are refused with a readable message", () => {
   assert.throws(() => parseBingo("not json"), /valid JSON/);
   assert.throws(() => parseBingo('{"hello":1}'), /isn't a bingo/);
+});
+
+test("files from before themes: snow becomes the winter theme", () => {
+  const old = { ...def, theme: undefined, snow: true };
+  const d = parseBingo(JSON.stringify(old));
+  assert.equal(d.theme, "winter");
+  assert.equal(d.snow, undefined);
+  assert.equal(parseBingo(JSON.stringify({ ...def, theme: "lava" })).theme, undefined);
 });

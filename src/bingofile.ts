@@ -1,6 +1,8 @@
 import type { BingoDef, Category } from "./types.ts";
+import { L } from "./i18n.ts";
 import { MAX_COUNT, MAX_SIZE, MIN_SIZE } from "./generate.ts";
 import { isHexColor } from "./dom.ts";
+import { isThemeId } from "./themes.ts";
 
 // Save / import a bingo as a .json file. The file is the full editor draft
 // (inactive categories included), so importing gives back exactly what was saved.
@@ -48,11 +50,11 @@ export function parseBingo(text: string): BingoDef {
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new Error("This file isn't valid JSON.");
+    throw new Error(L().file.notJson);
   }
   const o = raw as Record<string, unknown>;
   if (!o || typeof o !== "object" || o.v !== 1 || !Array.isArray(o.categories)) {
-    throw new Error("This file isn't a bingo saved from this app.");
+    throw new Error(L().file.notBingo);
   }
 
   const num = (x: unknown, fallback: number) => (typeof x === "number" && Number.isFinite(x) ? x : fallback);
@@ -61,7 +63,7 @@ export function parseBingo(text: string): BingoDef {
 
   const categories: Category[] = (o.categories as unknown[]).map((c, i) => {
     const cat = (c ?? {}) as Record<string, unknown>;
-    if (!Array.isArray(cat.items)) throw new Error(`Category ${i + 1} has no sentence list.`);
+    if (!Array.isArray(cat.items)) throw new Error(L().file.noItems(i + 1));
     return {
       name: typeof cat.name === "string" ? cat.name : "",
       percent: Math.max(0, num(cat.percent, 0)),
@@ -88,7 +90,8 @@ export function parseBingo(text: string): BingoDef {
     };
   }
   if (o.fill === true) def.fill = true;
-  if (o.snow === true) def.snow = true;
+  if (isThemeId(o.theme)) def.theme = o.theme;
+  else if (o.snow === true) def.theme = "winter"; // files saved before themes existed
   if (isHexColor(o.accent)) def.accent = o.accent;
   if (typeof o.font === "string") def.font = o.font; // unknown fonts fall back to the default
   return def;

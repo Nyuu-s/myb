@@ -6,20 +6,53 @@
 
 import { rng } from "./generate.ts";
 
-// ---- Tweak the look here. Sizes are fractions of the title's font size. ----
-const SNOW_SIZE = 0.055; // base blob radius: the main "thickness" of the snow
-const SNOW_LUMP_MIN = 0.75; // smallest blob, × SNOW_SIZE
-const SNOW_LUMP_RANGE = 0.55; // extra size on the biggest blobs (0 = perfectly even snow)
-const SNOW_SINK = 0.3; // how far blob centres sit below the letter top, × SNOW_SIZE (lower = snow piles higher)
-const SNOW_DEPTH = 0.2; // how far down a letter snow may still settle (higher = more coverage)
-const DRIP_GAP = [3, 6] as const; // distance between drips: min + random range, × SNOW_SIZE
-const RIM_WIDTH = 1.3; // outline width in CSS px
-const RIM = "rgba(118, 142, 172, 0.9)";
-const SHADE = "#d4e3f2";
-const SNOW = "#ffffff";
+/** Look of the caps. Sizes are fractions of the title's font size. */
+export interface CapStyle {
+  size: number; // base blob radius: the main "thickness"
+  lumpMin: number; // smallest blob, × size
+  lumpRange: number; // extra size on the biggest blobs (0 = perfectly even)
+  sink: number; // how far blob centres sit below the letter top, × size (lower = piles higher)
+  depth: number; // how far down a letter it may still settle (higher = more coverage)
+  dripGap: readonly [number, number]; // distance between drips: min + random range, × size
+  dripLen: readonly [number, number]; // blobs per drip: min + random extra
+  rimWidth: number; // outline width in CSS px
+  rim: string;
+  shade: string;
+  top: string;
+}
 
-/** Replace `el`'s content with `text`, topped with snow. Text stays real text (selectable, readable by screen readers). */
-export function snowify(el: HTMLElement, text: string): void {
+// ---- Tweak the looks here ----
+export const SNOW: CapStyle = {
+  size: 0.055,
+  lumpMin: 0.75,
+  lumpRange: 0.55,
+  sink: 0.3,
+  depth: 0.2,
+  dripGap: [3, 6],
+  dripLen: [1, 2],
+  rimWidth: 1.3,
+  rim: "rgba(118, 142, 172, 0.9)",
+  shade: "#d4e3f2",
+  top: "#ffffff",
+};
+
+/** Green slime for Halloween: thinner cap, more and longer drips. */
+export const SLIME: CapStyle = {
+  size: 0.05,
+  lumpMin: 0.7,
+  lumpRange: 0.4,
+  sink: 0.45,
+  depth: 0.22,
+  dripGap: [2, 4],
+  dripLen: [2, 4],
+  rimWidth: 1.2,
+  rim: "rgba(30, 70, 20, 0.85)",
+  shade: "#4caf2e",
+  top: "#8ce06a",
+};
+
+/** Replace `el`'s content with `text`, topped with snow (or `style`). Text stays real text (selectable, readable by screen readers). */
+export function snowify(el: HTMLElement, text: string, style: CapStyle = SNOW): void {
   el.classList.add("snowy");
   el.replaceChildren();
   const words = text.split(/(\s+)/);
@@ -47,7 +80,7 @@ export function snowify(el: HTMLElement, text: string): void {
     requestAnimationFrame(() => {
       queued = false;
       if (!el.isConnected) return;
-      spans.forEach((w, i) => drawWord(w, text + "#" + i));
+      spans.forEach((w, i) => drawWord(w, text + "#" + i, style));
     });
   };
 
@@ -62,7 +95,7 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
-function drawWord(word: HTMLSpanElement, seedText: string): void {
+function drawWord(word: HTMLSpanElement, seedText: string, st: CapStyle): void {
   const wordText = word.dataset.text ?? "";
   const cs = getComputedStyle(word);
   const fs = parseFloat(cs.fontSize);
@@ -113,7 +146,7 @@ function drawWord(word: HTMLSpanElement, seedText: string): void {
     run[x] = x > 0 && run[x - 1] >= 0 ? run[x - 1] : ++id;
   }
   const win = Math.round(fs * 0.22 * dpr);
-  const drop = fs * SNOW_DEPTH * dpr;
+  const drop = fs * st.depth * dpr;
   const capped = new Int32Array(Wd).fill(-1);
   for (let x = 0; x < Wd; x++) {
     if (top[x] < 0) continue;
@@ -126,14 +159,14 @@ function drawWord(word: HTMLSpanElement, seedText: string): void {
 
   // 3. blobs along the edges + drips
   const rand = rng(hash(seedText));
-  const r = fs * SNOW_SIZE * dpr;
+  const r = fs * st.size * dpr;
   const p1 = rand() * 6.28, p2 = rand() * 6.28;
   const f1 = 1 / (r * 1.7), f2 = 1 / (r * 0.75);
   const lump = (x: number) => 0.5 + 0.3 * Math.sin(x * f1 + p1) + 0.2 * Math.sin(x * f2 + p2);
 
   const blobs: [number, number, number][] = [];
   const step = Math.max(1, r * 0.35);
-  let nextDrip = r * (DRIP_GAP[0] / 1.5 + rand() * DRIP_GAP[1] * 0.66);
+  let nextDrip = r * (st.dripGap[0] / 1.5 + rand() * st.dripGap[1] * 0.66);
   let along = 0;
   for (let x = 0; x < Wd; x += step) {
     const xi = Math.floor(x);
@@ -142,15 +175,15 @@ function drawWord(word: HTMLSpanElement, seedText: string): void {
       along = 0;
       continue;
     }
-    const rr = r * (SNOW_LUMP_MIN + SNOW_LUMP_RANGE * lump(x));
-    blobs.push([x, t + r * SNOW_SINK, rr]);
+    const rr = r * (st.lumpMin + st.lumpRange * lump(x));
+    blobs.push([x, t + r * st.sink, rr]);
     along += step;
     // drips only where there's letter underneath to hang on, not at the very edge of a stroke
     if (along > nextDrip && capped[Math.floor(x - r)] >= 0 && capped[Math.floor(x + r)] >= 0 && ink(x, t + r * 2.6)) {
-      const len = 1 + Math.floor(rand() * 3);
-      for (let k = 1; k <= len; k++) blobs.push([x + (rand() - 0.5) * r * 0.2, t + r * (0.4 + k * 0.65), r * (0.7 - k * 0.13)]);
+      const len = st.dripLen[0] + Math.floor(rand() * (st.dripLen[1] + 1));
+      for (let k = 1; k <= len; k++) blobs.push([x + (rand() - 0.5) * r * 0.2, t + r * (0.4 + k * 0.65), r * Math.max(0.3, 0.7 - k * 0.13)]);
       along = 0;
-      nextDrip = r * (DRIP_GAP[0] + rand() * DRIP_GAP[1]);
+      nextDrip = r * (st.dripGap[0] + rand() * st.dripGap[1]);
     }
   }
 
@@ -179,7 +212,7 @@ function drawWord(word: HTMLSpanElement, seedText: string): void {
     c.fill();
   };
   c.clearRect(0, 0, Wd, Hd);
-  layer(RIM, RIM_WIDTH * dpr, 0.6 * dpr);
-  layer(SHADE, 0, 0);
-  layer(SNOW, 0, -r * 0.14, 0.9);
+  layer(st.rim, st.rimWidth * dpr, 0.6 * dpr);
+  layer(st.shade, 0, 0);
+  layer(st.top, 0, -r * 0.14, 0.9);
 }

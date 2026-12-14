@@ -1,8 +1,9 @@
 import type { BingoDef } from "./types.ts";
+import { L } from "./i18n.ts";
 import { h } from "./dom.ts";
 import { generate, randomSeed } from "./generate.ts";
 import { renderGrid, renderLegend } from "./grid.ts";
-import { snowify } from "./snow.ts";
+import { decorateTitle } from "./themes.ts";
 
 const MAX_CARDS = 200;
 
@@ -22,9 +23,9 @@ export function renderPrint(app: HTMLElement, def: BingoDef, onBack: () => void)
           title,
           renderGrid(def, generate(def, seed)).root,
           renderLegend(def),
-          h("p", { class: "print-foot" }, `Card ${k + 1} of ${count} · #${seed.toString(36)}`),
+          h("p", { class: "print-foot" }, L().print.foot(k + 1, count, seed.toString(36))),
         );
-        if (def.snow) snowify(title, def.title);
+        decorateTitle(title, def);
         return card;
       }),
     );
@@ -36,7 +37,7 @@ export function renderPrint(app: HTMLElement, def: BingoDef, onBack: () => void)
     max: MAX_CARDS,
     step: 1,
     value: count,
-    "aria-label": "Number of cards",
+    "aria-label": L().print.count,
   });
   countInput.addEventListener("change", () => {
     const n = Math.round(countInput.valueAsNumber);
@@ -49,20 +50,20 @@ export function renderPrint(app: HTMLElement, def: BingoDef, onBack: () => void)
     h(
       "header",
       { class: "top print-controls" },
-      h("h1", {}, "Print cards"),
+      h("h1", {}, L().print.heading),
       h(
         "div",
         { class: "row" },
-        h("label", { class: "row" }, "Cards", countInput),
-        h("button", { type: "button", onclick: draw }, "Shuffle again"),
-        h("button", { type: "button", class: "primary", onclick: () => window.print() }, "Print"),
-        h("button", { type: "button", onclick: onBack }, "Back"),
+        h("label", { class: "row" }, L().print.cards, countInput),
+        h("button", { type: "button", onclick: draw }, L().print.shuffle),
+        h("button", { type: "button", class: "primary", onclick: () => window.print() }, L().print.print),
+        h("button", { type: "button", onclick: onBack }, L().common.back),
       ),
     ),
     h(
       "p",
       { class: "muted small print-controls" },
-      "Every card is a different random grid, one per page. Use your browser's print dialog to print or save as PDF.",
+      L().print.help,
     ),
     cardsHost,
   );

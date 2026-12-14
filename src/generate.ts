@@ -1,4 +1,5 @@
 import type { BingoDef, Cell, RandomCounters } from "./types.ts";
+import { L } from "./i18n.ts";
 
 export const MIN_SIZE = 3;
 export const MAX_SIZE = 7;
@@ -107,30 +108,30 @@ export function validate(def: BingoDef): Validation {
   const percents = effectivePercents(def);
   const available = def.categories.map((c) => parseItems(c.items).length);
 
-  if (!def.title.trim()) errors.push("Give your bingo a title.");
-  if (def.size < MIN_SIZE || def.size > MAX_SIZE) errors.push(`Grid size must be ${MIN_SIZE}–${MAX_SIZE}.`);
-  if (def.categories.length === 0) errors.push("Add at least one category.");
-  else if (!def.categories.some(isActive)) errors.push("Turn on at least one category.");
-  if (percents.some((p) => p < 0)) errors.push("Percentages can't be negative.");
+  if (!def.title.trim()) errors.push(L().validate.title);
+  if (def.size < MIN_SIZE || def.size > MAX_SIZE) errors.push(L().validate.size(MIN_SIZE, MAX_SIZE));
+  if (def.categories.length === 0) errors.push(L().validate.addCategory);
+  else if (!def.categories.some(isActive)) errors.push(L().validate.turnOnCategory);
+  if (percents.some((p) => p < 0)) errors.push(L().validate.negative);
 
   const sum = percents.reduce((a, b) => a + b, 0);
-  if (Math.abs(sum - 100) > 1e-9) errors.push(`Percentages add up to ${round(sum)}%, they must total 100%.`);
+  if (Math.abs(sum - 100) > 1e-9) errors.push(L().validate.total(round(sum)));
 
   const counts = allocate(percents, total);
   def.categories.forEach((c, i) => {
     if (!isActive(c)) return;
-    const label = c.name.trim() || `Category ${i + 1}`;
+    const label = c.name.trim() || L().grid.category(i + 1);
     if (counts[i] > available[i]) {
-      errors.push(`“${label}” needs ${counts[i]} sentence${counts[i] > 1 ? "s" : ""} but has ${available[i]}.`);
+      errors.push(L().validate.short(label, counts[i], available[i]));
     }
   });
 
   const r = def.random;
   if (r?.on) {
     const int = (x: number) => Number.isInteger(x);
-    if (!(r.percent >= 0 && r.percent <= 100)) errors.push("Random counters: % of boxes must be 0–100.");
+    if (!(r.percent >= 0 && r.percent <= 100)) errors.push(L().validate.randomPercent);
     if (!int(r.min) || !int(r.max) || r.min < 1 || r.max > MAX_COUNT || r.min > r.max) {
-      errors.push(`Random counters: min and max must be whole numbers from 1 to ${MAX_COUNT}, and min can't be above max.`);
+      errors.push(L().validate.randomRange(MAX_COUNT));
     }
   }
 

@@ -1,4 +1,5 @@
 import type { BingoDef, Cell } from "./types.ts";
+import { L } from "./i18n.ts";
 import { categoryColor, h } from "./dom.ts";
 import { isActive } from "./generate.ts";
 
@@ -16,11 +17,11 @@ export function renderGrid(
         type: "button",
         class: "cell" + (free ? " free" : ""),
         style: free ? undefined : `--cat:${categoryColor(cell.category)}`,
-        title: free ? "Free square" : def.categories[cell.category]?.name || undefined,
+        title: free ? L().grid.freeSquare : def.categories[cell.category]?.name || undefined,
         disabled: !onToggle || free,
         "aria-pressed": "false",
       },
-      h("span", { class: "cell-text" }, free ? "FREE" : cell.text!),
+      h("span", { class: "cell-text" }, free ? L().grid.free : cell.text!),
       cell.target > 1 ? h("span", { class: "count", "aria-hidden": "true" }, `×${cell.target}`) : null,
     );
     if (onToggle && !free) btn.addEventListener("click", () => onToggle(i));
@@ -36,7 +37,7 @@ export function renderLegend(def: BingoDef): HTMLElement {
     "ul",
     { class: "legend" },
     ...def.categories.map((c, i) =>
-      isActive(c) ? h("li", { style: `--cat:${categoryColor(i)}` }, c.name.trim() || `Category ${i + 1}`) : null,
+      isActive(c) ? h("li", { style: `--cat:${categoryColor(i)}` }, c.name.trim() || L().grid.category(i + 1)) : null,
     ),
   );
 }

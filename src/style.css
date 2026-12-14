@@ -36,6 +36,7 @@ body { margin: 0; }
 h1 { font-size: 1.7rem; margin: 0; font-weight: 700; }
 h2 { font-size: 1.15rem; margin: 1.5rem 0 .5rem; font-weight: 700; }
 /* Snowy title: snow caps are drawn by src/snow.ts on a canvas over each word */
+.themed { color: var(--accent); }
 .snowy { color: var(--accent); padding-top: .25em; word-spacing: .15em; }
 .snow-word { position: relative; display: inline-block; }
 .snow-baseline { display: inline-block; width: 0; height: 0; vertical-align: baseline; }
@@ -244,6 +245,7 @@ code { font-family: inherit; font-weight: 700; background: var(--line); padding:
 
 .foot { margin-top: 2rem; text-align: center; color: var(--muted); }
 .foot a { color: var(--accent); }
+select.lang { padding: .2rem .4rem; font-size: .85rem; }
 
 /* ---------- live room ---------- */
 .join { margin: 1.5rem 0 .5rem; }
@@ -255,7 +257,7 @@ code { font-family: inherit; font-weight: 700; background: var(--line); padding:
 .room-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
 .room-head h2 { margin: 0 0 .5rem; }
 .live-status { font-size: .85rem; color: var(--muted); }
-.live-status.offline::after { content: " · reconnecting…"; color: var(--bad); }
+.live-status.offline::after { content: attr(data-offline); color: var(--bad); }
 
 .players { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
 .player-row { display: flex; gap: .35rem; align-items: stretch; }
@@ -290,6 +292,46 @@ button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; border
 .viewer-head { display: flex; align-items: center; justify-content: space-between; }
 .viewer-head h3 { margin: 0 0 .5rem; color: var(--ink); }
 .grid.small { width: min(100%, 420px); }
+
+.room-toggle { display: none; }
+
+/* phones: players panel is a bar pinned to the bottom, tap to open it as a sheet */
+@media (max-width: 700px) {
+  #app:has(.room) { padding-bottom: 5rem; }
+  .room {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 800;
+    margin: 0;
+    padding: .5rem 1rem calc(.5rem + env(safe-area-inset-bottom));
+    border-radius: 16px 16px 0 0;
+    border-bottom: none;
+    max-height: 80vh;
+    overflow-y: auto;
+    box-shadow: 0 -6px 24px rgb(0 0 0 / .18);
+  }
+  .room:not(.open) > :not(.room-head) { display: none; }
+  .room:not(.open) .room-head > :not(.room-toggle) { display: none; }
+  .room-head { flex-wrap: wrap; position: sticky; top: -.5rem; background: var(--panel); padding-top: .25rem; z-index: 1; }
+  .room-toggle {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    width: 100%;
+    border: none;
+    background: none;
+    padding: .4rem 0;
+    font-weight: 700;
+    text-align: left;
+  }
+  .room-toggle .bar-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .room-toggle .icon-svg { transition: transform .2s ease; }
+  .room.open .room-toggle .icon-svg { transform: rotate(180deg); }
+  .room.open .room-head h2 { display: none; }
+  .toasts { top: 1rem; bottom: auto; }
+}
 
 .toasts { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); display: grid; gap: .5rem; z-index: 900; pointer-events: none; }
 .toast {
@@ -330,6 +372,9 @@ button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; border
   .print-card .grid { width: 100%; max-width: 17cm; }
   .print-title { margin-top: .5cm; }
 }
+
+canvas.ambient { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+@media print { canvas.ambient { display: none; } }
 
 canvas.confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1000; }
 

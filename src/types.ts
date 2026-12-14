@@ -33,8 +33,10 @@ export interface BingoDef {
   accent?: string;
   /** Font name from the picker (see fonts.ts). Missing = Fredoka. */
   font?: string;
-  /** Snow on the title. */
+  /** Old name for the winter title (before themes). Read, never written anymore. */
   snow?: boolean;
+  /** Seasonal theme (see themes.ts). */
+  theme?: "winter" | "halloween" | "valentine" | "party";
 }
 
 /** One cell of a generated grid. `text` is null for the free square. */

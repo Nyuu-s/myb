@@ -50,3 +50,5 @@ export const partyIcon = () =>
     ],
     "party",
   );
+
+export const chevronIcon = () => icon(["M6 15l6-6 6 6"]);

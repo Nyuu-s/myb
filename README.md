@@ -14,9 +14,11 @@ Customizable bingo with no accounts and no server.
   banner, FREE, counters and marks. Both are part of the share link.
 - **Font**: Fredoka by default; the editor's "Font" menu lets you try others from a fixed list
   (`src/fonts.ts`, bundled with @fontsource, each font loaded only when used). Part of the share link.
-- **Snowy title**: optional snow caps on the title (`src/snow.ts`). Each word is rendered
-  off-screen, the top edge of every letter is traced, and puffy blobs + random drips are drawn
-  on a canvas over it. Works with any font and redraws on resize / font load.
+- **Themes** (`src/themes.ts`): Winter (snow caps on the title + falling snow), Halloween (slime
+  title + bats), Valentine (rising hearts), Party (slow confetti). A theme sets the title effect,
+  a starting accent colour and a light animated background (off with reduced motion).
+  The title caps (`src/snow.ts`) trace the top edge of every letter and pile blobs + drips on a
+  canvas over it; the `SNOW` and `SLIME` styles at the top of that file control the look.
 - **Counters**: a box can need several taps before it's crossed. End a sentence with `x3`
   (or `×3`) to set it, and/or turn on *Random counters* to give a % of the other boxes a
   random count between min and max. The badge counts down (×4 → ×3 → ×2) and the box then
@@ -24,6 +26,7 @@ Customizable bingo with no accounts and no server.
 - **Save / Import**: "Save" downloads the whole draft (inactive categories included) as a
   `.bingo.json` file; "Import" loads one back into the editor.
 - **Confetti** on every new BINGO line, and a bigger burst on a full card (`src/confetti.ts`, no sound, off with reduced motion).
+- **English / French** (`src/i18n.ts`): picked from the browser language, switchable from the editor and the play page. All texts live in that one file.
 - **Print cards**: from the editor or the play page, print N different random cards (one per page) or save them as PDF.
 - **Live rooms** (needs the server): short links like `/b/x7k2p9`; players join with a name, see who is online and everyone's progress, and can click a name to watch that player's card update live.
   Any player can leave the room. The browser that created the room is its host (the host key is

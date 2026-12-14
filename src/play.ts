@@ -1,9 +1,11 @@
 import type { BingoDef } from "./types.ts";
+import { langSwitch } from "./langswitch.ts";
+import { L } from "./i18n.ts";
 import { applyAccent, categoryColor, copyText, flash, h } from "./dom.ts";
 import { confetti } from "./confetti.ts";
 import { renderPrint } from "./print.ts";
 import { applyFont } from "./fonts.ts";
-import { snowify } from "./snow.ts";
+import { decorateTitle, startAmbient, stopAmbient } from "./themes.ts";
 import { partyIcon } from "./icons.ts";
 import { MAX_COUNT, completedLines, hasFreeCell, generate, randomSeed, validate } from "./generate.ts";
 import { renderGrid, renderLegend } from "./grid.ts";
@@ -17,7 +19,7 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
   try {
     def = await decodeDef(payload);
   } catch {
-    return showError(app, "This bingo link is broken or incomplete. Check that the whole link was copied.");
+    return showError(app, L().game.brokenLink);
   }
   const v = validate(def);
   if (!v.ok) return showError(app, v.errors.join(" "));
@@ -133,12 +135,12 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
           const badge = b.querySelector<HTMLElement>(".count")!;
           badge.textContent = `×${left}`;
           badge.hidden = left <= 1;
-          b.setAttribute("aria-label", left > 1 ? `${cells[i].text}, ${left} taps left` : cells[i].text!);
+          b.setAttribute("aria-label", left > 1 ? L().game.tapsLeft(cells[i].text!, left) : cells[i].text!);
         }
       });
       const all = crossed.every(Boolean);
-      if (all) banner.replaceChildren("FULL CARD! ", partyIcon());
-      else banner.textContent = done.length > 0 ? `BINGO!${done.length > 1 ? ` ×${done.length}` : ""}` : "";
+      if (all) banner.replaceChildren(L().game.fullCard, partyIcon());
+      else banner.textContent = done.length > 0 ? L().game.bingo(done.length) : "";
       banner.classList.toggle("show", done.length > 0);
       if (shownLines >= 0 && done.length > shownLines) {
         banner.classList.remove("pop");
@@ -157,11 +159,12 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
   };
 
   const title = h("h1", {}, def.title);
-  if (def.snow) snowify(title, def.title);
+  decorateTitle(title, def);
+  startAmbient(def);
 
-  const copyBtn = h("button", { type: "button" }, "Copy link");
+  const copyBtn = h("button", { type: "button" }, L().game.copyLink);
   copyBtn.addEventListener("click", async () =>
-    flash(copyBtn, (await copyText(opts.shareUrl)) ? "Copied!" : "Copy failed"),
+    flash(copyBtn, (await copyText(opts.shareUrl)) ? L().common.copied : L().common.copyFailed),
   );
 
   app.replaceChildren(
@@ -176,19 +179,19 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
         h("button", {
           type: "button",
           onclick: () => {
-            if (state.hits.some((x, i) => x > 0 && !(hasFreeCell(def) && i === Math.floor(cellCount / 2))) && !confirm("Clear all your crossed boxes?")) return;
+            if (state.hits.some((x, i) => x > 0 && !(hasFreeCell(def) && i === Math.floor(cellCount / 2))) && !confirm(L().game.confirmClear)) return;
             state.hits.fill(0);
             draw();
           },
-        }, "Clear"),
+        }, L().game.clear),
         h("button", {
           type: "button",
           onclick: () => {
-            if (!confirm("Get a new shuffled grid? Your crossed boxes will be cleared.")) return;
+            if (!confirm(L().game.confirmNewGrid)) return;
             state = freshState();
             draw();
           },
-        }, "New grid"),
+        }, L().game.newGrid),
       ),
     ),
     banner,
@@ -198,34 +201,37 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
     h(
       "footer",
       { class: "foot" },
-      h("a", { href: "#" }, "Make your own bingo"),
+      h("a", { href: "#" }, L().common.makeOwn),
       " · ",
       h("button", {
         type: "button",
         class: "link",
         onclick: () => {
-          if (!confirm("Open a copy of this bingo in the editor? This replaces your current draft.")) return;
+          if (!confirm(L().game.confirmEditCopy)) return;
           setDraft(structuredClone(def));
           location.hash = "";
         },
-      }, "Edit a copy"),
+      }, L().game.editCopy),
       " · ",
       h("button", {
         type: "button",
         class: "link",
         onclick: () => renderPrint(app, def, opts.reopen),
-      }, "Print cards"),
+      }, L().common.printCards),
+      " · ",
+      langSwitch(),
     ),
   );
   draw();
 }
 
 export function showError(app: HTMLElement, msg: string): void {
+  stopAmbient();
   applyAccent(app, undefined);
   applyFont(app, undefined);
   app.replaceChildren(
-    h("header", { class: "top" }, h("h1", {}, "Can't open this bingo")),
+    h("header", { class: "top" }, h("h1", {}, L().game.cantOpen)),
     h("p", { class: "errors" }, msg),
-    h("p", {}, h("a", { href: "#" }, "Make a new bingo")),
+    h("p", {}, h("a", { href: "#" }, L().common.makeNew)),
   );
 }
