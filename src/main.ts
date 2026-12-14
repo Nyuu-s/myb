@@ -3,14 +3,21 @@ import "@fontsource/fredoka/700.css";
 import "./style.css";
 import { renderEditor } from "./editor.ts";
 import { renderPlay } from "./play.ts";
+import { leaveRoom, renderRoom } from "./room.ts";
 import { payloadFromHash } from "./share.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
+// #d=<payload>  offline link (whole bingo in the URL)
+// #b=<id>       live room on the server (short link /b/<id> redirects here)
+// (nothing)     editor
 function route(): void {
+  leaveRoom();
   const payload = payloadFromHash();
-  document.body.dataset.view = payload ? "play" : "edit";
-  if (payload) void renderPlay(app, payload);
+  const room = location.hash.match(/^#b=([a-z0-9]{6,12})$/)?.[1];
+  document.body.dataset.view = payload || room ? "play" : "edit";
+  if (room) void renderRoom(app, room);
+  else if (payload) void renderPlay(app, payload);
   else renderEditor(app);
   window.scrollTo(0, 0);
 }

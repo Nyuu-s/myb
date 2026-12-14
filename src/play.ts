@@ -11,6 +11,7 @@ import { type PlayState, load, playKey, save } from "./storage.ts";
 import { bingoId, decodeDef } from "./share.ts";
 import { setDraft } from "./editor.ts";
 
+/** Offline link (#d=…): the whole bingo is in the URL, state stays in this browser. */
 export async function renderPlay(app: HTMLElement, payload: string): Promise<void> {
   let def: BingoDef;
   try {
@@ -20,19 +21,54 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
   }
   const v = validate(def);
   if (!v.ok) return showError(app, v.errors.join(" "));
-  applyAccent(app, def.accent); // ignored unless it's a valid #rrggbb
-  applyFont(app, def.font); // ignored unless it's in the FONTS list
+  mountGame(app, def, {
+    storageKey: playKey(bingoId(payload)),
+    shareUrl: location.href,
+    reopen: () => void renderPlay(app, payload),
+  });
+}
 
-  const key = playKey(bingoId(payload));
-  const cellCount = def.size * def.size;
+export interface GameOptions {
+  /** localStorage key for this player's seed + taps. */
+  storageKey: string;
+  /** What "Copy link" copies. */
+  shareUrl: string;
+  /** Re-render this page (used by "Back" in the print view). */
+  reopen: () => void;
+  /** State to start from when this browser has none (e.g. from the server). */
+  initialState?: PlayState | null;
+  /** Called after every change, and once after mounting. */
+  onChange?: (state: PlayState) => void;
+  /** Extra content under the grid (e.g. the live room's player list). */
+  extra?: Node[];
+}
 
-  const freshState = (): PlayState => ({ seed: randomSeed(), hits: Array(cellCount).fill(0) });
+export function loadPlayState(key: string, cellCount: number): PlayState | null {
   let state = load<PlayState>(key);
   if (state && typeof state.seed === "number" && !state.hits && state.crossed?.length === cellCount) {
     // migrate pre-counter saves: a crossed box becomes "fully hit"
     state = { seed: state.seed, hits: state.crossed.map((c) => (c ? MAX_COUNT : 0)) };
   }
-  if (!state || typeof state.seed !== "number" || state.hits?.length !== cellCount) state = freshState();
+  return state && typeof state.seed === "number" && state.hits?.length === cellCount ? state : null;
+}
+
+/** The game itself: title, banner, grid, buttons. Shared by offline links and live rooms. */
+export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): void {
+  applyAccent(app, def.accent); // ignored unless it's a valid #rrggbb
+  applyFont(app, def.font); // ignored unless it's in the FONTS list
+
+  const key = opts.storageKey;
+  const cellCount = def.size * def.size;
+
+  const freshState = (): PlayState => ({ seed: randomSeed(), hits: Array(cellCount).fill(0) });
+  let state: PlayState =
+    loadPlayState(key, cellCount) ??
+    (opts.initialState?.hits?.length === cellCount ? structuredClone(opts.initialState) : null) ??
+    freshState();
+  const changed = () => {
+    save(key, state);
+    opts.onChange?.(state);
+  };
 
   const banner = h("p", { class: "banner", "aria-live": "polite" });
   const gridHost = h("div", { class: "grid-host" });
@@ -54,24 +90,19 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
     confetti({ origin: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, count: 110, colors: confettiColors() });
   };
 
-  const hint = h("p", { class: "hint muted small" });
 
   const draw = () => {
-    const cells = generate(def, state!.seed);
-    const hits = state!.hits;
+    const cells = generate(def, state.seed);
+    const hits = state.hits;
     cells.forEach((c, i) => {
       if (c.text === null) hits[i] = 1; // free square is always crossed
       hits[i] = Math.min(hits[i], c.target);
     });
     const isCrossed = (i: number) => hits[i] >= cells[i].target;
-    const hasCounters = cells.some((c) => c.target > 1);
-    hint.textContent = hasCounters
-      ? "Boxes marked ×N need N taps: the number counts down with each tap. Tapping a crossed box clears it; right-click or long-press undoes one tap."
-      : "";
 
     const { root, buttons } = renderGrid(def, cells, (i) => {
       hits[i] = isCrossed(i) ? 0 : hits[i] + 1;
-      save(key, state);
+      changed();
       update();
     });
     // undo one tap (right-click on desktop, long-press on most phones)
@@ -81,7 +112,7 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
         e.preventDefault();
         if (hits[i] > 0) {
           hits[i]--;
-          save(key, state);
+          changed();
           update();
         }
       }),
@@ -122,7 +153,7 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
     gridHost.replaceChildren(root);
     shownLines = -1;
     update(); // first update never celebrates (shownLines = -1), so a reload doesn't replay confetti
-    save(key, state);
+    changed();
   };
 
   const title = h("h1", {}, def.title);
@@ -130,7 +161,7 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
 
   const copyBtn = h("button", { type: "button" }, "Copy link");
   copyBtn.addEventListener("click", async () =>
-    flash(copyBtn, (await copyText(location.href)) ? "Copied!" : "Copy failed"),
+    flash(copyBtn, (await copyText(opts.shareUrl)) ? "Copied!" : "Copy failed"),
   );
 
   app.replaceChildren(
@@ -145,8 +176,8 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
         h("button", {
           type: "button",
           onclick: () => {
-            if (state!.hits.some((x, i) => x > 0 && !(hasFreeCell(def) && i === Math.floor(cellCount / 2))) && !confirm("Clear all your crossed boxes?")) return;
-            state!.hits.fill(0);
+            if (state.hits.some((x, i) => x > 0 && !(hasFreeCell(def) && i === Math.floor(cellCount / 2))) && !confirm("Clear all your crossed boxes?")) return;
+            state.hits.fill(0);
             draw();
           },
         }, "Clear"),
@@ -163,7 +194,7 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
     banner,
     gridHost,
     renderLegend(def),
-    hint,
+    ...(opts.extra ?? []),
     h(
       "footer",
       { class: "foot" },
@@ -182,14 +213,14 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
       h("button", {
         type: "button",
         class: "link",
-        onclick: () => renderPrint(app, def, () => void renderPlay(app, payload)),
+        onclick: () => renderPrint(app, def, opts.reopen),
       }, "Print cards"),
     ),
   );
   draw();
 }
 
-function showError(app: HTMLElement, msg: string): void {
+export function showError(app: HTMLElement, msg: string): void {
   applyAccent(app, undefined);
   applyFont(app, undefined);
   app.replaceChildren(

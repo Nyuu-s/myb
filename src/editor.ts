@@ -5,9 +5,10 @@ import { snowify } from "./snow.ts";
 import { closeIcon, resetIcon, snowflakeIcon } from "./icons.ts";
 import { downloadBingo, parseBingo, pickFile } from "./bingofile.ts";
 import { renderPrint } from "./print.ts";
+import { createShort } from "./api.ts";
 import { DEFAULT_RANDOM, MAX_COUNT, MAX_SIZE, MIN_SIZE, cleanItems, autoBalance, effectivePercents, generate, isActive, parseItems, playableCells, randomSeed, validate } from "./generate.ts";
 import { renderGrid, renderLegend } from "./grid.ts";
-import { DRAFT_KEY, load, save } from "./storage.ts";
+import { DRAFT_KEY, hostKey, load, save } from "./storage.ts";
 import { encodeDef, shareUrl } from "./share.ts";
 
 const EXAMPLE: BingoDef = {
@@ -162,15 +163,48 @@ export function renderEditor(app: HTMLElement): void {
       font: def.font && def.font !== DEFAULT_FONT ? def.font : undefined,
       snow: def.snow || undefined,
     };
-    const url = shareUrl(await encodeDef(clean));
-    const input = h("input", { type: "text", readonly: true, value: url, "aria-label": "Share link" });
-    input.addEventListener("focus", () => input.select());
-    const copyBtn = h("button", { type: "button" }, "Copy");
-    copyBtn.addEventListener("click", async () => flash(copyBtn, (await copyText(url)) ? "Copied!" : "Copy failed"));
+    createBtn.disabled = true;
+    const offline = shareUrl(await encodeDef(clean));
+    let short: string | null = null;
+    let serverError = "";
+    try {
+      const created = await createShort(clean);
+      if (created) {
+        short = `${location.origin}/b/${created.id}`;
+        save(hostKey(created.id), created.hostToken); // this browser is the host: can remove players / end the room
+      }
+    } catch (e) {
+      serverError = (e as Error).message;
+    }
+    createBtn.disabled = false;
+
+    const linkRow = (url: string, label: string) => {
+      const input = h("input", { type: "text", readonly: true, value: url, "aria-label": label });
+      input.addEventListener("focus", () => input.select());
+      const copyBtn = h("button", { type: "button" }, "Copy");
+      copyBtn.addEventListener("click", async () => flash(copyBtn, (await copyText(url)) ? "Copied!" : "Copy failed"));
+      return h("div", { class: "row" }, input, copyBtn, h("a", { href: url, class: "button" }, "Play"));
+    };
+
     shareOut.replaceChildren(
-      h("label", {}, "Share this link. Anyone who opens it gets their own grid:"),
-      h("div", { class: "row" }, input, copyBtn, h("a", { href: url, class: "button" }, "Play")),
-      h("p", { class: "muted small" }, `Link length: ${url.length} characters`),
+      ...(short
+        ? [
+            h("label", {}, "Live room link: everyone gets their own grid and sees each other's progress."),
+            linkRow(short, "Live room link"),
+            h("label", { class: "secondary" }, "Offline link: works without the server, no live room."),
+            linkRow(offline, "Offline link"),
+          ]
+        : [
+            h("label", {}, "Share this link. Anyone who opens it gets their own grid:"),
+            linkRow(offline, "Share link"),
+            h(
+              "p",
+              { class: "muted small" },
+              serverError
+                ? `The server refused the bingo: ${serverError}`
+                : "Short links and live rooms need the bingo server (npm run server). This page is running without it.",
+            ),
+          ]),
     );
   };
   createBtn.addEventListener("click", createLink);
@@ -333,7 +367,7 @@ export function renderEditor(app: HTMLElement): void {
       h(
         "header",
         { class: "top" },
-        h("h1", {}, "Make a bingo"),
+        h("h1", {}, "Make your bingo"),
         h("button", {
           type: "button",
           class: "link",

@@ -36,3 +36,6 @@ export interface PlayState {
 
 export const playKey = (id: string) => `bingo:play:${id}`;
 export const DRAFT_KEY = "bingo:draft";
+
+/** Host token of a live room created in this browser. */
+export const hostKey = (id: string) => `bingo:host:${id}`;
