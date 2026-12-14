@@ -1,3 +1,5 @@
+import "@fontsource/fredoka/400.css";
+import "@fontsource/fredoka/700.css";
 import "./style.css";
 import { renderEditor } from "./editor.ts";
 import { renderPlay } from "./play.ts";

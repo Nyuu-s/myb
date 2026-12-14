@@ -1,5 +1,7 @@
 import type { BingoDef } from "./types.ts";
-import { applyAccent, copyText, flash, h } from "./dom.ts";
+import { applyAccent, categoryColor, copyText, flash, h } from "./dom.ts";
+import { confetti } from "./confetti.ts";
+import { renderPrint } from "./print.ts";
 import { applyFont } from "./fonts.ts";
 import { snowify } from "./snow.ts";
 import { partyIcon } from "./icons.ts";
@@ -35,6 +37,22 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
   const banner = h("p", { class: "banner", "aria-live": "polite" });
   const gridHost = h("div", { class: "grid-host" });
   let shownLines = -1;
+  let wasFull = false;
+
+  const confettiColors = () => [
+    getComputedStyle(app).getPropertyValue("--accent").trim(),
+    ...def.categories.map((_, i) => categoryColor(i)),
+    "#ffffff",
+    "#fcc419",
+  ];
+  const celebrate = (full: boolean) => {
+    if (full) {
+      confetti({ mode: "cannons", count: 260, colors: confettiColors() });
+      return;
+    }
+    const r = banner.getBoundingClientRect();
+    confetti({ origin: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, count: 110, colors: confettiColors() });
+  };
 
   const hint = h("p", { class: "hint muted small" });
 
@@ -95,13 +113,15 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
         banner.classList.remove("pop");
         void banner.offsetWidth; // restart animation
         banner.classList.add("pop");
+        celebrate(all && !wasFull);
       }
       shownLines = done.length;
+      wasFull = all;
     };
 
     gridHost.replaceChildren(root);
     shownLines = -1;
-    update();
+    update(); // first update never celebrates (shownLines = -1), so a reload doesn't replay confetti
     save(key, state);
   };
 
@@ -158,6 +178,12 @@ export async function renderPlay(app: HTMLElement, payload: string): Promise<voi
           location.hash = "";
         },
       }, "Edit a copy"),
+      " · ",
+      h("button", {
+        type: "button",
+        class: "link",
+        onclick: () => renderPrint(app, def, () => void renderPlay(app, payload)),
+      }, "Print cards"),
     ),
   );
   draw();

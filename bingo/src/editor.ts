@@ -4,6 +4,7 @@ import { DEFAULT_FONT, FONTS, applyFont } from "./fonts.ts";
 import { snowify } from "./snow.ts";
 import { closeIcon, resetIcon, snowflakeIcon } from "./icons.ts";
 import { downloadBingo, parseBingo, pickFile } from "./bingofile.ts";
+import { renderPrint } from "./print.ts";
 import { DEFAULT_RANDOM, MAX_COUNT, MAX_SIZE, MIN_SIZE, cleanItems, autoBalance, effectivePercents, generate, isActive, parseItems, playableCells, randomSeed, validate } from "./generate.ts";
 import { renderGrid, renderLegend } from "./grid.ts";
 import { DRAFT_KEY, load, save } from "./storage.ts";
@@ -533,7 +534,20 @@ export function renderEditor(app: HTMLElement): void {
       ),
       randomPanel(),
       status,
-      h("div", { class: "row actions" }, h("button", { type: "button", onclick: showPreview }, "Preview a grid"), createBtn),
+      h(
+        "div",
+        { class: "row actions" },
+        h("button", { type: "button", onclick: showPreview }, "Preview a grid"),
+        h("button", {
+          type: "button",
+          onclick: () => {
+            const v = validate(def);
+            if (!v.ok) return alert("Fix these first:\n" + v.errors.join("\n"));
+            renderPrint(app, structuredClone(def), draw);
+          },
+        }, "Print cards"),
+        createBtn,
+      ),
       shareOut,
       preview,
     );

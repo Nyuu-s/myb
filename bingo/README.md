@@ -13,7 +13,7 @@ Customizable bingo with no accounts and no server.
   ("Category colour" in the editor), and an accent colour picker sets the pink used for the
   banner, FREE, counters and marks. Both are part of the share link.
 - **Font**: Fredoka by default; the editor's "Font" menu lets you try others from a fixed list
-  (`src/fonts.ts`, loaded from Google Fonts on demand). Part of the share link.
+  (`src/fonts.ts`, bundled with @fontsource, each font loaded only when used). Part of the share link.
 - **Snowy title**: optional snow caps on the title (`src/snow.ts`). Each word is rendered
   off-screen, the top edge of every letter is traced, and puffy blobs + random drips are drawn
   on a canvas over it. Works with any font and redraws on resize / font load.
@@ -23,6 +23,8 @@ Customizable bingo with no accounts and no server.
   looks like a normal one until the last tap crosses it. Right-click / long-press undoes one tap.
 - **Save / Import**: "Save" downloads the whole draft (inactive categories included) as a
   `.bingo.json` file; "Import" loads one back into the editor.
+- **Confetti** on every new BINGO line, and a bigger burst on a full card (`src/confetti.ts`, no sound, off with reduced motion).
+- **Print cards**: from the editor or the play page, print N different random cards (one per page) or save them as PDF.
 - **Share**: the whole bingo is compressed into the link's `#fragment`, so any static host works.
 - **Play**: everyone who opens the link gets their own shuffle (seeded PRNG). The seed
   and crossed boxes are saved in localStorage, so a reload keeps the same grid and marks.
@@ -33,6 +35,7 @@ Customizable bingo with no accounts and no server.
 npm install
 npm run dev      # local dev server
 npm run build    # static site in dist/
+npm test         # unit tests (node:test, no extra dependencies, Node >= 22.13)
 ```
 
 ## Deploy (GitHub Pages)
