@@ -21,8 +21,6 @@ const en = {
     play: "Play",
     back: "Back",
     close: "Close",
-    makeOwn: "Make your own bingo",
-    makeNew: "Make a new bingo",
     printCards: "Print cards",
     language: "Language",
   },
@@ -35,13 +33,11 @@ const en = {
     bingo: (lines: number) => `BINGO!${lines > 1 ? ` ×${lines}` : ""}`,
     fullCard: "FULL CARD! ",
     tapsLeft: (text: string, n: number) => `${text}, ${n} taps left`,
-    copyLink: "Copy link",
+    copyLink: "Copy bingo link",
     clear: "Clear",
-    newGrid: "New grid",
+    newGrid: "Shuffle",
     confirmClear: "Clear all your crossed boxes?",
     confirmNewGrid: "Get a new shuffled grid? Your crossed boxes will be cleared.",
-    editCopy: "Edit a copy",
-    confirmEditCopy: "Open a copy of this bingo in the editor? This replaces your current draft.",
     brokenLink: "This bingo link is broken or incomplete. Check that the whole link was copied.",
     cantOpen: "Can't open this bingo",
   },
@@ -129,6 +125,8 @@ const en = {
     shareLink: "Share this link. Anyone who opens it gets their own grid:",
     shareLinkLabel: "Share link",
     serverRefused: (msg: string) => `The server refused the bingo: ${msg}`,
+    hostLink: "Host link (keep it private): manage this room (remove players, end it) from any device.",
+    hostLinkLabel: "Host link",
     noServer: "Short links and live rooms need the bingo server. This page is running without it.",
   },
   print: {
@@ -182,6 +180,14 @@ const en = {
     leave: "Leave room",
     confirmLeave: "Leave this room? Your card is removed from the list. You can join again later (with any name).",
     reconnecting: " · reconnecting…",
+    deviceLink: "Copy link for another device",
+    deviceLinkTitle: "Opens your card on another phone or computer. Keep it private: anyone with it plays as you.",
+    deviceCopied: "Link copied: open it on your other device",
+    hostLink: "Copy host link",
+    hostLinkTitle: "Lets you remove players and end the room from another device. Keep it private.",
+    hostCopied: "Host link copied: keep it private",
+    nowHost: "You can now manage this room from this device.",
+    nowYou: (name: string) => `Welcome back, ${name}: your card is here.`,
   },
   /** Server messages (the API answers in English) shown to the user. */
   server: {} as Record<string, string>,
@@ -197,8 +203,6 @@ const fr: Messages = {
     play: "Jouer",
     back: "Retour",
     close: "Fermer",
-    makeOwn: "Créer votre bingo",
-    makeNew: "Créer un nouveau bingo",
     printCards: "Imprimer des cartes",
     language: "Langue",
   },
@@ -211,13 +215,11 @@ const fr: Messages = {
     bingo: (lines) => `BINGO${nbsp}!${lines > 1 ? ` ×${lines}` : ""}`,
     fullCard: `CARTON PLEIN${nbsp}! `,
     tapsLeft: (text, n) => `${text}, encore ${n} appuis`,
-    copyLink: "Copier le lien",
+    copyLink: "Copier le lien du bingo",
     clear: "Effacer",
-    newGrid: "Nouvelle grille",
+    newGrid: "Mélanger",
     confirmClear: `Effacer toutes vos cases cochées${nbsp}?`,
     confirmNewGrid: `Tirer une nouvelle grille${nbsp}? Vos cases cochées seront effacées.`,
-    editCopy: "Modifier une copie",
-    confirmEditCopy: `Ouvrir une copie de ce bingo dans l'éditeur${nbsp}? Elle remplace votre brouillon actuel.`,
     brokenLink: "Ce lien de bingo est cassé ou incomplet. Vérifiez qu'il a été copié en entier.",
     cantOpen: "Impossible d'ouvrir ce bingo",
   },
@@ -305,6 +307,8 @@ const fr: Messages = {
     shareLink: `Partagez ce lien. Chaque personne qui l'ouvre a sa propre grille${nbsp}:`,
     shareLinkLabel: "Lien de partage",
     serverRefused: (msg) => `Le serveur a refusé le bingo${nbsp}: ${msg}`,
+    hostLink: `Lien d'hôte (gardez-le pour vous)${nbsp}: gérez cette salle (retirer des joueurs, la terminer) depuis n'importe quel appareil.`,
+    hostLinkLabel: "Lien d'hôte",
     noServer: "Les liens courts et les salles en direct nécessitent le serveur du bingo. Cette page fonctionne sans.",
   },
   print: {
@@ -358,6 +362,14 @@ const fr: Messages = {
     leave: "Quitter la salle",
     confirmLeave: `Quitter cette salle${nbsp}? Votre carte est retirée de la liste. Vous pourrez revenir plus tard (avec n'importe quel nom).`,
     reconnecting: " · reconnexion…",
+    deviceLink: "Copier le lien pour un autre appareil",
+    deviceLinkTitle: "Ouvre votre carte sur un autre téléphone ou ordinateur. Gardez-le pour vous : quiconque l'a joue à votre place.",
+    deviceCopied: `Lien copié${nbsp}: ouvrez-le sur votre autre appareil`,
+    hostLink: "Copier le lien d'hôte",
+    hostLinkTitle: "Permet de retirer des joueurs et de terminer la salle depuis un autre appareil. Gardez-le pour vous.",
+    hostCopied: `Lien d'hôte copié${nbsp}: gardez-le pour vous`,
+    nowHost: "Vous pouvez maintenant gérer cette salle depuis cet appareil.",
+    nowYou: (name) => `Re-bonjour ${name}${nbsp}: votre carte est ici.`,
   },
   server: {
     "Pick a name": "Choisissez un nom",
@@ -372,19 +384,26 @@ const fr: Messages = {
 
 const ALL: Record<Lang, Messages> = { en, fr };
 
+// This file also runs on the server (validation messages), where there is no
+// document / localStorage / navigator.language: reach them through globalThis.
+const g = globalThis as {
+  document?: { documentElement: { lang: string } };
+  localStorage?: { getItem(k: string): string | null; setItem(k: string, v: string): void };
+  navigator?: { language?: string };
+};
+
 function detect(): Lang {
   try {
-    const saved = localStorage.getItem(KEY);
+    const saved = g.localStorage?.getItem(KEY);
     if (saved === "en" || saved === "fr") return saved;
   } catch {
-    /* no storage (server, private mode) */
+    /* storage blocked (private mode) */
   }
-  const nav = typeof navigator !== "undefined" ? navigator.language : "en";
-  return nav?.toLowerCase().startsWith("fr") ? "fr" : "en";
+  return g.navigator?.language?.toLowerCase().startsWith("fr") ? "fr" : "en";
 }
 
 let current: Lang = detect();
-if (typeof document !== "undefined") document.documentElement.lang = current;
+if (g.document) g.document.documentElement.lang = current;
 
 export function lang(): Lang {
   return current;
@@ -403,9 +422,9 @@ export function serverMessage(msg: string): string {
 export function setLang(l: Lang): void {
   current = l;
   try {
-    localStorage.setItem(KEY, l);
+    g.localStorage?.setItem(KEY, l);
   } catch {
     /* ignore */
   }
-  if (typeof document !== "undefined") document.documentElement.lang = l;
+  if (g.document) g.document.documentElement.lang = l;
 }

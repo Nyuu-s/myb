@@ -3,3 +3,6 @@ dist
 saved/
 
 data
+.wrangler
+.admin.env
+.dev.vars

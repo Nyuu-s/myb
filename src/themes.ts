@@ -5,7 +5,8 @@ import { SLIME, SNOW, type CapStyle, snowify } from "./snow.ts";
 // background. The background lives on a fixed canvas behind the page; the grid
 // cells are opaque, so particles only show in the margins.
 
-export type ThemeId = "winter" | "halloween" | "valentine" | "party";
+import type { ThemeId } from "./themeids.ts";
+export { isThemeId, type ThemeId } from "./themeids.ts";
 type Ambient = "snow" | "bats" | "hearts" | "confetti";
 
 export interface Theme {
@@ -22,9 +23,6 @@ export const THEMES: Theme[] = [
   { id: "party", accent: "#7048e8", ambient: "confetti" },
 ];
 
-export function isThemeId(v: unknown): v is ThemeId {
-  return THEMES.some((t) => t.id === v);
-}
 
 /** The bingo's theme. Older bingos only had `snow: true`, which is the winter title. */
 export function themeOf(def: Pick<BingoDef, "theme" | "snow">): Theme | null {

@@ -2,7 +2,7 @@ import type { BingoDef, Cell } from "./types.ts";
 import { langSwitch } from "./langswitch.ts";
 import { L, serverMessage } from "./i18n.ts";
 import { ApiError, type Identity, type RemotePlayer, endRoom, fetchBingo, join, pushState, removePlayer, subscribe } from "./api.ts";
-import { applyAccent, h } from "./dom.ts";
+import { applyAccent, copyText, flash, h } from "./dom.ts";
 import { applyFont } from "./fonts.ts";
 import { completedLines, generate } from "./generate.ts";
 import { renderGrid } from "./grid.ts";
@@ -16,7 +16,11 @@ import { hostKey, load, remove, save } from "./storage.ts";
 
 const meKey = (id: string) => `bingo:me:${id}`;
 const stateKey = (id: string) => `bingo:room:${id}`;
-const shortUrl = (id: string) => `${location.origin}/b/${id}`;
+// Rooms live at /<id>. With two domains, the Worker sends /<id> to the room domain.
+const shortUrl = (id: string) => `${location.origin}/${id}`;
+/** Private links: the secret is in the #fragment, which browsers never send to the server. */
+const hostLink = (id: string, hostToken: string) => `${shortUrl(id)}#host=${hostToken}`;
+const deviceLink = (id: string, me: Identity) => `${shortUrl(id)}#me=${me.playerId}.${me.token}`;
 
 let closeRoom: (() => void) | null = null;
 
@@ -27,8 +31,20 @@ export function leaveRoom(): void {
 }
 
 /** Re-open the room, e.g. after leaving it. `notice` is shown on the join screen. */
-export async function renderRoom(app: HTMLElement, id: string, notice?: string): Promise<void> {
+export async function renderRoom(app: HTMLElement, id: string, notice?: string, params?: URLSearchParams): Promise<void> {
   leaveRoom();
+  // older #b=<id> links: reload as /<id>, so the Worker can send it to the room domain if there is one
+  if (location.pathname !== `/${id}`) {
+    const rest = params?.toString();
+    location.replace(`/${id}${rest ? `#${rest}` : ""}`);
+    return;
+  }
+  // secrets from a host / device link: keep them, then drop them from the address bar
+  const hostParam = params?.get("host");
+  const meParam = params?.get("me")?.match(/^([a-z0-9]{10})\.([A-Za-z0-9_-]{10,64})$/);
+  if (hostParam && /^[A-Za-z0-9_-]{10,64}$/.test(hostParam)) save(hostKey(id), hostParam);
+  // drop the secrets from the address bar
+  if (params?.toString()) history.replaceState(null, "", `/${id}`);
   app.replaceChildren(h("p", { class: "muted" }, L().room.loading));
   let def: BingoDef, players: RemotePlayer[];
   try {
@@ -42,6 +58,18 @@ export async function renderRoom(app: HTMLElement, id: string, notice?: string):
     );
   }
 
+  if (meParam) {
+    const found = players.find((p) => p.id === meParam[1]);
+    const current = load<Identity>(meKey(id));
+    if (found && current?.playerId !== found.id) {
+      remove(stateKey(id)); // this device's old card isn't this player's: take theirs from the server
+      save(meKey(id), { playerId: found.id, token: meParam[2], name: found.name });
+    }
+    if (found) notice ??= L().room.nowYou(found.name);
+  } else if (hostParam) {
+    notice ??= L().room.nowHost;
+  }
+
   let me = load<Identity>(meKey(id));
   if (me && !players.some((p) => p.id === me!.playerId)) {
     // the server doesn't know this player anymore (they left or the host removed them)
@@ -50,7 +78,14 @@ export async function renderRoom(app: HTMLElement, id: string, notice?: string):
     notice ??= L().room.noLonger;
   }
   if (!me) return renderJoin(app, id, def, players, notice);
-  startGame(app, id, def, players, me);
+  startGame(app, id, def, players, me, notice);
+}
+
+/** A link-styled button that copies a private link. */
+function linkButton(label: string, title: string, copied: string, url: () => string): HTMLButtonElement {
+  const b = h("button", { type: "button", class: "link", title }, label);
+  b.addEventListener("click", async () => flash(b, (await copyText(url())) ? copied : L().common.copyFailed));
+  return b;
 }
 
 function forgetMe(id: string): void {
@@ -68,7 +103,6 @@ function renderEnded(app: HTMLElement, id: string): void {
   app.replaceChildren(
     h("header", { class: "top" }, h("h1", {}, L().room.endedTitle)),
     h("p", {}, L().room.endedText),
-    h("p", {}, h("a", { href: "#" }, L().common.makeOwn)),
   );
 }
 
@@ -144,7 +178,7 @@ function renderJoin(app: HTMLElement, id: string, def: BingoDef, players: Remote
 
 // ---------- game + players panel ----------
 
-function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemotePlayer[], me: Identity): void {
+function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemotePlayer[], me: Identity, notice?: string): void {
   const cellCount = def.size * def.size;
   const mine = initial.find((p) => p.id === me.playerId);
   const players = new Map(initial.map((p) => [p.id, p]));
@@ -410,6 +444,9 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
           exit(L().room.youLeft);
         },
       }, L().room.leave),
+      " · ",
+      linkButton(L().room.deviceLink, L().room.deviceLinkTitle, L().room.deviceCopied, () => deviceLink(id, identity)),
+      ...(hostToken ? [" · ", linkButton(L().room.hostLink, L().room.hostLinkTitle, L().room.hostCopied, () => hostLink(id, hostToken))] : []),
     ),
   );
 
@@ -432,4 +469,5 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
     },
     extra: [panel, toasts],
   });
+  if (notice) toast(notice);
 }

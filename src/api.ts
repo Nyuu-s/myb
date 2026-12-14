@@ -41,9 +41,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 /** Store a bingo on the server. Returns its short id + host token, or null if there's no server. */
-export async function createShort(def: BingoDef): Promise<{ id: string; hostToken: string } | null> {
+export async function createShort(def: BingoDef): Promise<{ id: string; hostToken: string; url?: string } | null> {
   try {
-    return await call<{ id: string; hostToken: string }>("POST", "/api/bingos", { def });
+    return await call<{ id: string; hostToken: string; url?: string }>("POST", "/api/bingos", { def });
   } catch (e) {
     if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.message !== "No bingo server here") throw e;
     return null;
@@ -81,18 +81,51 @@ export interface RoomEvents {
   status?: (connected: boolean) => void;
 }
 
-/** Live updates for a room. EventSource reconnects by itself; the server re-sends a snapshot each time. */
+/**
+ * Live updates for a room over a WebSocket. Reconnects by itself (the server sends
+ * a fresh snapshot on every connection) and pings every 30 s to keep proxies happy.
+ */
 export function subscribe(id: string, playerId: string | null, on: RoomEvents): () => void {
-  const es = new EventSource(`/api/bingos/${id}/events${playerId ? `?player=${playerId}` : ""}`);
-  es.addEventListener("snapshot", (e) => on.snapshot(JSON.parse((e as MessageEvent).data).players));
-  es.addEventListener("player", (e) => on.player(JSON.parse((e as MessageEvent).data)));
-  es.addEventListener("presence", (e) => on.presence(JSON.parse((e as MessageEvent).data)));
-  es.addEventListener("left", (e) => on.left(JSON.parse((e as MessageEvent).data)));
-  es.addEventListener("ended", () => {
-    es.close(); // don't reconnect to a room that no longer exists
-    on.ended();
-  });
-  es.addEventListener("open", () => on.status?.(true));
-  es.addEventListener("error", () => on.status?.(false));
-  return () => es.close();
+  const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/bingos/${id}/events${playerId ? `?player=${playerId}` : ""}`;
+  let ws: WebSocket | null = null;
+  let closed = false;
+  let retry = 0;
+  let retryTimer = 0;
+  let pingTimer = 0;
+
+  const connect = () => {
+    ws = new WebSocket(url);
+    ws.addEventListener("open", () => {
+      retry = 0;
+      on.status?.(true);
+      pingTimer = window.setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send("ping"), 30_000);
+    });
+    ws.addEventListener("message", (e) => {
+      if (e.data === "pong") return;
+      const msg = JSON.parse(String(e.data));
+      switch (msg.type) {
+        case "snapshot": return on.snapshot(msg.players);
+        case "player": return on.player(msg.player);
+        case "presence": return on.presence(msg);
+        case "left": return on.left(msg);
+        case "ended":
+          closed = true; // the room is gone: don't reconnect
+          return on.ended();
+      }
+    });
+    ws.addEventListener("close", () => {
+      clearInterval(pingTimer);
+      if (closed) return;
+      on.status?.(false);
+      retryTimer = window.setTimeout(connect, Math.min(10_000, 500 * 2 ** retry++));
+    });
+  };
+  connect();
+
+  return () => {
+    closed = true;
+    clearTimeout(retryTimer);
+    clearInterval(pingTimer);
+    ws?.close();
+  };
 }

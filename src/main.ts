@@ -9,20 +9,27 @@ import { payloadFromHash } from "./share.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
-// #d=<payload>  offline link (whole bingo in the URL)
-// #b=<id>       live room on the server (short link /b/<id> redirects here)
-// (nothing)     editor
-function route(): void {
+// /<id>            live room (secrets for host / device links come as #host=… / #me=…)
+// #b=<id>&…        live room, older link style
+// #d=<payload>     offline link (whole bingo in the URL)
+// (nothing)        editor
+async function route(): Promise<void> {
   leaveRoom();
   stopAmbient(); // each page starts its own theme background
+
+  const pathRoom = location.pathname.match(/^\/([a-z0-9]{6,12})\/?$/)?.[1];
+  const hashRoom = location.hash.match(/^#b=([a-z0-9]{6,12})(?:&(.*))?$/);
   const payload = payloadFromHash();
-  const room = location.hash.match(/^#b=([a-z0-9]{6,12})$/)?.[1];
+  const room = pathRoom ?? hashRoom?.[1];
   document.body.dataset.view = payload || room ? "play" : "edit";
-  if (room) void renderRoom(app, room);
-  else if (payload) void renderPlay(app, payload);
+
+  if (room) {
+    const params = new URLSearchParams(pathRoom ? location.hash.slice(1) : (hashRoom?.[2] ?? ""));
+    void renderRoom(app, room, undefined, params);
+  } else if (payload) void renderPlay(app, payload);
   else renderEditor(app);
   window.scrollTo(0, 0);
 }
 
-window.addEventListener("hashchange", route);
-route();
+window.addEventListener("hashchange", () => void route());
+void route();

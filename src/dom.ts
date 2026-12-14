@@ -21,9 +21,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 
 export const DEFAULT_ACCENT = "#d6336c";
 
-export function isHexColor(v: unknown): v is string {
-  return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
-}
+import { isHexColor } from "./color.ts";
+export { isHexColor };
 
 /** Set (or clear, to fall back to the theme pink) the accent colour on an element. */
 export function applyAccent(el: HTMLElement, color: string | undefined): void {

@@ -1,0 +1,52 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "myb",
+  "main": "worker/index.ts",
+  "compatibility_date": "2025-12-01",
+
+  // The built site (npm run build). Requests that match a file are served directly;
+  // everything else (/api/…, /b/…) goes to the Worker.
+  // "/" goes through the Worker first so the room domain can send it to the editor.
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/"] },
+
+  // One Durable Object per room, each with its own SQLite database.
+  // The registry is a single extra object that lists the rooms (for `npm run admin`).
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "REGISTRY", "class_name": "Registry" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["Registry"] }
+  ],
+
+  // Per-IP limits (period must be 10 or 60 seconds).
+  "ratelimits": [
+    { "name": "CREATE_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "JOIN_LIMIT", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
+    { "name": "WRITE_LIMIT", "namespace_id": "1003", "simple": { "limit": 300, "period": 60 } }
+  ],
+
+  "vars": {
+    // Rooms are deleted after this many seconds without any change (3 days).
+    "ROOM_TTL_SECONDS": "259200",
+    // Optional, two domains: the editor on APP_ORIGIN, rooms on ROOM_ORIGIN/<id>.
+    // Leave both empty to run everything on one domain.
+    "APP_ORIGIN": "https://myb.nyuu-s.com",
+    "ROOM_ORIGIN": "https://bingo.nyuu-s.com"
+  },
+
+  "observability": { "enabled": true },
+
+  // Your domain(s): uncomment and set (see README, "Deploy to Cloudflare").
+  // "routes": [
+  //   { "pattern": "myb.example.com", "custom_domain": true },
+  //   { "pattern": "bingo.example.com", "custom_domain": true }
+  // ]
+  "routes": [
+   { "pattern": "myb.nyuu-s.com", "custom_domain": true },
+    { "pattern": "bingo.nyuu-s.com", "custom_domain": true }
+  ]
+}

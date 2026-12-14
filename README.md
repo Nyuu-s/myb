@@ -28,76 +28,164 @@ Customizable bingo with no accounts and no server.
 - **Confetti** on every new BINGO line, and a bigger burst on a full card (`src/confetti.ts`, no sound, off with reduced motion).
 - **English / French** (`src/i18n.ts`): picked from the browser language, switchable from the editor and the play page. All texts live in that one file.
 - **Print cards**: from the editor or the play page, print N different random cards (one per page) or save them as PDF.
-- **Live rooms** (needs the server): short links like `/b/x7k2p9`; players join with a name, see who is online and everyone's progress, and can click a name to watch that player's card update live.
-  Any player can leave the room. The browser that created the room is its host (the host key is
-  saved there): it can remove players and end the room, which deletes it for everyone.
+- **Live rooms** (Cloudflare Worker): short links like `/x7k2p9`; players join with a name, see who is
+  online and everyone's progress, and can click a name to watch that player's card update live.
+  Any player can leave. The browser that created the room is its host: it can remove players and
+  end the room. A private **host link** lets you manage the room from another device, and each
+  player can copy a link to **continue on another device**. Rooms are deleted after 3 days
+  without activity; creating rooms, joining and saving are rate limited per IP.
 - **Share**: the whole bingo is compressed into the link's `#fragment`, so any static host works.
 - **Play**: everyone who opens the link gets their own shuffle (seeded PRNG). The seed
   and crossed boxes are saved in localStorage, so a reload keeps the same grid and marks.
 
 ## Run
 
+Needs Node >= 22.13.
+
 ```sh
 npm install
-npm run dev      # local dev server
-npm run build    # static site in dist/
-npm test         # unit tests (node:test, no extra dependencies, Node >= 22.13)
+npm run dev      # the app with hot reload (http://localhost:5173)
+npm run worker   # in a 2nd terminal: the Worker locally (rooms, short links), port 8787
+npm test         # unit tests + the Worker run locally (node:test)
+npm start        # build, then everything on http://localhost:8787 (like production)
 ```
 
-## Deploy (GitHub Pages)
+`npm run dev` alone works for offline links; Vite forwards `/api` (including the
+WebSocket) and `/b/` to the local Worker when it runs.
 
-`vite.config.ts` uses `base: "./"`, so `dist/` works from any sub-path.
-Push `dist/` to a `gh-pages` branch, or use the official "Deploy static content to Pages" action.
+## Deploy to Cloudflare
+
+Everything runs on the Workers **free plan**: the Worker serves the site (Static Assets)
+and the API, each room is a Durable Object with its own SQLite database.
+
+1. Log in once (opens your browser):
+   ```sh
+   npx wrangler login
+   ```
+2. Pick the address, e.g. `bingo.yourdomain.com`, and uncomment the `routes` line at the bottom
+   of `wrangler.jsonc`:
+   ```jsonc
+   "routes": [{ "pattern": "bingo.yourdomain.com", "custom_domain": true }]
+   ```
+   Your domain must be a zone in the same Cloudflare account. Cloudflare creates the DNS
+   record and the HTTPS certificate itself; the hostname must **not** already have a CNAME
+   record (delete it first if it does).
+3. Deploy:
+   ```sh
+   npm run deploy
+   ```
+   The first deploy also creates the `Room` Durable Object class (migration `v1`).
+4. Open `https://bingo.yourdomain.com`. Without step 2 the app is still reachable at the
+   `*.workers.dev` address that `wrangler deploy` prints.
+
+Updating later: `npm run deploy` again. Rooms keep working across deploys.
+
+### Two domains (editor on one, rooms on another)
+
+For example the editor on `myb.yourdomain.com` and rooms on `bingo.yourdomain.com/<id>`.
+In `wrangler.jsonc`, list both domains and tell the Worker which is which:
+
+```jsonc
+"vars": {
+  "ROOM_TTL_SECONDS": "259200",
+  "APP_ORIGIN": "https://myb.yourdomain.com",
+  "ROOM_ORIGIN": "https://bingo.yourdomain.com"
+},
+"routes": [
+  { "pattern": "myb.yourdomain.com", "custom_domain": true },
+  { "pattern": "bingo.yourdomain.com", "custom_domain": true }
+]
+```
+
+then `npm run deploy`. Room links become `https://bingo.yourdomain.com/<id>`;
+`bingo.yourdomain.com/` sends visitors to the editor, and a room opened on the editor's
+domain is sent to the room domain. Leave both values empty for a single domain (rooms are
+then at `<your domain>/<id>`). Older `/b/<id>` and `#b=<id>` links keep working.
+
+Browsers keep saved data per domain, so the editor's **Play** button opens your private
+host link (that's how the room domain learns you're the host).
+
+Settings in `wrangler.jsonc`:
+
+| Setting | Default | |
+| --- | --- | --- |
+| `vars.ROOM_TTL_SECONDS` | `259200` (3 days) | rooms are deleted after this long without any change |
+| `ratelimits` `CREATE_LIMIT` | 10 / 60 s per IP | creating rooms |
+| `ratelimits` `JOIN_LIMIT` | 30 / 60 s per IP | joining rooms |
+| `ratelimits` `WRITE_LIMIT` | 300 / 60 s per IP | saving cards, leaving, removing, ending |
+
+Logs: `npx wrangler tail`, or Workers & Pages > myb > Logs in the dashboard (observability is on).
+
+Without Cloudflare (e.g. GitHub Pages), the static `dist/` still works with offline links;
+the editor simply doesn't offer short links. `vite.config.ts` uses `base: "./"` for sub-paths.
+
+## Admin: list and delete rooms
+
+One-time setup, from this folder (uses your `wrangler login`):
+
+```sh
+npm run admin -- setup https://bingo.yourdomain.com
+npm run deploy        # once, to ship the admin API + room registry
+```
+
+`setup` creates a random token, stores it as the Worker secret `ADMIN_TOKEN`, and saves
+it with the URL in `.admin.env` (git-ignored, keep it private). Then:
+
+```sh
+npm run admin -- list                 # rooms, most recently active first
+npm run admin -- delete <id> [<id>…]  # end + delete rooms (players see "room ended")
+npm run admin -- prune 1              # delete rooms inactive for more than 1 day (asks first)
+npm run admin -- wipe                 # delete every room (type "wipe" to confirm)
+```
+
+For the local Worker (`npm start`): `npm run admin -- setup --local`, then restart it.
+
+**In the dashboard:** Workers & Pages → Durable Objects → `Registry` → Data Studio, name
+`registry`: the `rooms` table is the list. To look inside one room: `Room` → Data Studio,
+with the room id as name. Data Studio edits rows directly; to delete a whole room,
+use `npm run admin -- delete`.
+
+Rooms created before the registry existed appear in the list the next time someone opens them
+(they'd expire after 3 days anyway).
 
 ## Layout
 
 | File | Role |
 | --- | --- |
-| `src/main.ts` | Entry point, routes `#d=…` → play, otherwise → editor |
+| `src/main.ts` | Entry point, routes `/<id>` → live room, `#d=…` → offline play, otherwise → editor |
 | `src/generate.ts` | PRNG, percent → cell allocation, validation, grid generation, win lines |
-| `src/share.ts` | Encode/decode the bingo in the URL (deflate-raw + base64url) |
-| `src/storage.ts` | localStorage helpers (draft + per-bingo play state) |
 | `src/editor.ts` | Editor view |
-| `src/play.ts` | Play view |
-| `src/grid.ts`, `src/dom.ts` | Rendering helpers |
+| `src/play.ts` | The game (grid, banner, buttons), shared by offline links and rooms |
+| `src/room.ts`, `src/api.ts` | Live room: join screen, players panel, host controls, private links |
+| `src/i18n.ts` | Every text, in English and French |
+| `src/themes.ts`, `src/snow.ts` | Themes, title caps (snow / slime), animated backgrounds |
+| `src/share.ts` | Offline links: the bingo in the URL (deflate-raw + base64url) |
+| `src/bingoparse.ts` | Cleans a bingo from outside (file, server request); used by the Worker too |
+| `src/print.ts`, `src/confetti.ts`, `src/fonts.ts` | Print view, confetti, bundled fonts |
+| `worker/index.ts`, `worker/room.ts`, `worker/registry.ts` | Cloudflare Worker, the Room Durable Object, the room list |
+| `scripts/admin.ts` | `npm run admin`: list / delete / prune / wipe rooms |
+| `tests/` | `npm test`: logic, sharing, translations, and the Worker run locally |
 
-`generate.ts` is pure logic with no DOM, so it's the part to swap for a C → WebAssembly
-version later, or to keep behind a backend (option B) by replacing `share.ts`.
+`generate.ts` is pure logic with no DOM: it's the part to swap for a C → WebAssembly version
+later, and the tests will tell you if it behaves the same.
 
-## Server (short links + live rooms)
+## API (worker/index.ts, worker/room.ts)
 
-`server/index.ts` uses only Node built-ins (Node >= 22.13): `node:http`, `node:sqlite`
-and Server-Sent Events. It serves the built site and the API from one port.
-
-```sh
-npm run build
-npm run server            # http://localhost:8787
-# or both at once:
-npm start
-```
-
-Environment: `PORT` (8787), `HOST` (0.0.0.0), `DB_PATH` (./data/bingo.db), `STATIC_DIR` (./dist).
-
-During development run `npm run server` and `npm run dev` side by side: Vite proxies
-`/api` and `/b/` to the server.
-
-Without the server (e.g. GitHub Pages) everything still works with offline links;
-the editor simply doesn't offer a short link.
-
-Deploying: any host that runs a long-lived Node process (a VPS, Fly.io, Railway, Render…).
-Keep `DB_PATH` on persistent storage. Behind nginx, SSE needs buffering off
-(the server already sends `X-Accel-Buffering: no`).
-
-| API | |
+| | |
 | --- | --- |
-| `POST /api/bingos` `{def}` | store a bingo → `{id, hostToken}` |
+| `POST /api/bingos` `{def}` | store a bingo → `{id, hostToken, url}` |
 | `GET /api/bingos/:id` | `{def, players}` |
 | `DELETE /api/bingos/:id` `{hostToken}` | end the room for everyone |
 | `POST /api/bingos/:id/players` `{name}` | join → `{playerId, token, name}` |
 | `PUT /api/bingos/:id/players/:pid` `{token, seed, hits}` | save a player's card |
 | `DELETE /api/bingos/:id/players/:pid` `{token}` or `{hostToken}` | leave, or (host) remove a player |
-| `GET /api/bingos/:id/events?player=:pid` | live updates (SSE) |
-| `GET /b/:id` | redirect to `/#b=:id` |
+| `GET /api/bingos/:id/events?player=:pid` | WebSocket: `snapshot`, `player`, `presence`, `left`, `ended` |
+| `GET /:id` | the room page (redirected to `ROOM_ORIGIN` if set) |
+| `GET /b/:id` | older short links: redirect to `/:id` |
+| `GET /api/admin/rooms` | admin: list rooms (`Authorization: Bearer <ADMIN_TOKEN>`) |
+| `DELETE /api/admin/rooms/:id` | admin: end + delete a room |
 
 Players' grids aren't stored: only their seed and taps. Every client regenerates any
 card from the bingo + seed, which is what makes watching other players cheap.
+Live updates use the Durable Objects WebSocket Hibernation API, so open but idle
+connections don't keep the room awake.

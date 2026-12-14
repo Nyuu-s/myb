@@ -131,9 +131,6 @@ function freshDraft(): BingoDef {
   return structuredClone(lang() === "fr" ? EXAMPLE_FR : EXAMPLE);
 }
 
-export function setDraft(def: BingoDef): void {
-  save(DRAFT_KEY, def);
-}
 
 export function renderEditor(app: HTMLElement): void {
   let def: BingoDef = load<BingoDef>(DRAFT_KEY) ?? freshDraft();
@@ -226,11 +223,14 @@ export function renderEditor(app: HTMLElement): void {
     createBtn.disabled = true;
     const offline = shareUrl(await encodeDef(clean));
     let short: string | null = null;
+    let host = "";
     let serverError = "";
     try {
       const created = await createShort(clean);
       if (created) {
-        short = `${location.origin}/b/${created.id}`;
+        // the server knows the room domain (it may differ from this one)
+        short = new URL(created.url ?? `/${created.id}`, location.origin).href;
+        host = `${short}#host=${created.hostToken}`;
         save(hostKey(created.id), created.hostToken); // this browser is the host: can remove players / end the room
       }
     } catch (e) {
@@ -238,19 +238,22 @@ export function renderEditor(app: HTMLElement): void {
     }
     createBtn.disabled = false;
 
-    const linkRow = (url: string, label: string) => {
+    const linkRow = (url: string, label: string, playUrl = url) => {
       const input = h("input", { type: "text", readonly: true, value: url, "aria-label": label });
       input.addEventListener("focus", () => input.select());
       const copyBtn = h("button", { type: "button" }, L().common.copy);
       copyBtn.addEventListener("click", async () => flash(copyBtn, (await copyText(url)) ? L().common.copied : L().common.copyFailed));
-      return h("div", { class: "row" }, input, copyBtn, h("a", { href: url, class: "button" }, L().common.play));
+      return h("div", { class: "row" }, input, copyBtn, h("a", { href: playUrl, class: "button" }, L().common.play));
     };
 
     shareOut.replaceChildren(
       ...(short
         ? [
             h("label", {}, L().editor.liveLink),
-            linkRow(short, L().editor.liveLinkLabel),
+            // you play through the host link, so the room's domain knows you're the host
+            linkRow(short, L().editor.liveLinkLabel, host),
+            h("label", { class: "secondary" }, L().editor.hostLink),
+            linkRow(host, L().editor.hostLinkLabel),
             h("label", { class: "secondary" }, L().editor.offlineLink),
             linkRow(offline, L().editor.offlineLinkLabel),
           ]
@@ -421,8 +424,12 @@ export function renderEditor(app: HTMLElement): void {
     app.replaceChildren(
       h(
         "header",
-        { class: "top" },
+        { class: "top editor-top" },
         h("h1", {}, L().editor.heading),
+        langSwitch(),
+        h(
+          "div",
+          { class: "editor-actions" },
         h("button", {
           type: "button",
           class: "link",
@@ -471,11 +478,11 @@ export function renderEditor(app: HTMLElement): void {
             }
           },
         }, L().editor.startBlank),
-        langSwitch(),
+        ),
       ),
       h(
         "section",
-        { class: "settings" },
+        { class: "settings main-settings" },
         h("label", {}, L().editor.title, h("input", {
           type: "text",
           value: def.title,

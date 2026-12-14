@@ -1,3 +1,5 @@
+import type { ThemeId } from "./themeids.ts";
+
 export interface Category {
   name: string;
   /** Share of the playable cells, in percent. All categories must total 100. */
@@ -36,7 +38,7 @@ export interface BingoDef {
   /** Old name for the winter title (before themes). Read, never written anymore. */
   snow?: boolean;
   /** Seasonal theme (see themes.ts). */
-  theme?: "winter" | "halloween" | "valentine" | "party";
+  theme?: ThemeId;
 }
 
 /** One cell of a generated grid. `text` is null for the free square. */

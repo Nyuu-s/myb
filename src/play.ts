@@ -11,7 +11,6 @@ import { MAX_COUNT, completedLines, hasFreeCell, generate, randomSeed, validate 
 import { renderGrid, renderLegend } from "./grid.ts";
 import { type PlayState, load, playKey, save } from "./storage.ts";
 import { bingoId, decodeDef } from "./share.ts";
-import { setDraft } from "./editor.ts";
 
 /** Offline link (#d=…): the whole bingo is in the URL, state stays in this browser. */
 export async function renderPlay(app: HTMLElement, payload: string): Promise<void> {
@@ -201,18 +200,6 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
     h(
       "footer",
       { class: "foot" },
-      h("a", { href: "#" }, L().common.makeOwn),
-      " · ",
-      h("button", {
-        type: "button",
-        class: "link",
-        onclick: () => {
-          if (!confirm(L().game.confirmEditCopy)) return;
-          setDraft(structuredClone(def));
-          location.hash = "";
-        },
-      }, L().game.editCopy),
-      " · ",
       h("button", {
         type: "button",
         class: "link",
@@ -232,6 +219,5 @@ export function showError(app: HTMLElement, msg: string): void {
   app.replaceChildren(
     h("header", { class: "top" }, h("h1", {}, L().game.cantOpen)),
     h("p", { class: "errors" }, msg),
-    h("p", {}, h("a", { href: "#" }, L().common.makeNew)),
   );
 }

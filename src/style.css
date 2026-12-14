@@ -293,6 +293,34 @@ button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; border
 .viewer-head h3 { margin: 0 0 .5rem; color: var(--ink); }
 .grid.small { width: min(100%, 420px); }
 
+/* editor header: title, actions, language */
+.editor-top h1 { flex: 1 1 auto; }
+.editor-actions { order: 2; display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.editor-top select.lang { order: 3; }
+
+/* phones: editor header and settings on a tidy grid */
+@media (max-width: 600px) {
+  .editor-top { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .75rem; }
+  .editor-top h1 { font-size: 1.5rem; }
+  .editor-top select.lang { order: 0; }
+  .editor-actions { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .editor-actions button.link {
+    padding: .5rem .6rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel);
+    text-decoration: none;
+    text-align: center;
+    font-size: .95rem;
+  }
+  .main-settings { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem 1rem; align-items: end; }
+  .main-settings > label { min-width: 0; }
+  .main-settings > label:first-child { grid-column: 1 / -1; }
+  .main-settings select, .main-settings input[type="text"] { width: 100%; min-width: 0; }
+  .main-settings .check { padding-bottom: .65rem; }
+  .main-settings .accent-pick input[type="color"] { flex: 1; width: auto; }
+}
+
 .room-toggle { display: none; }
 
 /* phones: players panel is a bar pinned to the bottom, tap to open it as a sheet */
