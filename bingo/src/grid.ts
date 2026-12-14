@@ -1,0 +1,40 @@
+import type { BingoDef, Cell } from "./types.ts";
+import { categoryColor, h } from "./dom.ts";
+
+/** Render a grid of cells. `onToggle` makes cells clickable (play mode). */
+export function renderGrid(
+  def: BingoDef,
+  cells: Cell[],
+  onToggle?: (index: number) => void,
+): { root: HTMLElement; buttons: HTMLButtonElement[] } {
+  const buttons = cells.map((cell, i) => {
+    const free = cell.text === null;
+    const btn = h(
+      "button",
+      {
+        type: "button",
+        class: "cell" + (free ? " free" : ""),
+        style: free ? undefined : `--cat:${categoryColor(cell.category)}`,
+        title: free ? "Free square" : def.categories[cell.category]?.name || undefined,
+        disabled: !onToggle || free,
+        "aria-pressed": "false",
+      },
+      h("span", { class: "cell-text" }, free ? "FREE" : cell.text!),
+    );
+    if (onToggle && !free) btn.addEventListener("click", () => onToggle(i));
+    return btn;
+  });
+
+  const root = h("div", { class: "grid", style: `--n:${def.size}` }, ...buttons);
+  return { root, buttons };
+}
+
+export function renderLegend(def: BingoDef): HTMLElement {
+  return h(
+    "ul",
+    { class: "legend" },
+    ...def.categories.map((c, i) =>
+      h("li", { style: `--cat:${categoryColor(i)}` }, c.name.trim() || `Category ${i + 1}`),
+    ),
+  );
+}
