@@ -11,11 +11,14 @@ const app = document.querySelector<HTMLElement>("#app")!;
 
 // /<id>            live room (secrets for host / device links come as #host=… / #me=…)
 // #b=<id>&…        live room, older link style
-// #d=<payload>     offline link (whole bingo in the URL)
+// /play#d=<payload> offline link (whole bingo in the URL; /#d= works too)
 // (nothing)        editor
 async function route(): Promise<void> {
   leaveRoom();
   stopAmbient(); // each page starts its own theme background
+
+  // /play is only for offline links
+  if (location.pathname === "/play" && !payloadFromHash()) return location.replace("/");
 
   const pathRoom = location.pathname.match(/^\/([a-z0-9]{6,12})\/?$/)?.[1];
   const hashRoom = location.hash.match(/^#b=([a-z0-9]{6,12})(?:&(.*))?$/);

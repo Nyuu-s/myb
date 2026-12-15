@@ -43,10 +43,9 @@ export async function decodeDef(payload: string): Promise<BingoDef> {
   return def;
 }
 
+/** Offline links live at /play (public even when the editor is private). */
 export function shareUrl(payload: string): string {
-  const u = new URL(location.href);
-  u.hash = "d=" + payload;
-  return u.toString();
+  return `${location.origin}/play#d=${payload}`;
 }
 
 export function payloadFromHash(): string | null {

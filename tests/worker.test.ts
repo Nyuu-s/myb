@@ -1,9 +1,12 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join, resolve } from "node:path";
+import ts from "typescript";
 
 // Runs the real Worker + Durable Objects locally with `wrangler dev`, on a random
 // port and a throwaway state directory. Rooms expire after 3 seconds here
@@ -12,6 +15,7 @@ import { join } from "node:path";
 let proc: ChildProcess;
 let base = ""; // the room domain
 let appBase = ""; // the editor domain
+let INVITE = "";
 const state = mkdtempSync(join(tmpdir(), "bingo-wrangler-"));
 const ADMIN = "test-admin-token-0123456789abcdef";
 
@@ -32,12 +36,24 @@ before(async () => {
     writeFileSync("dist/index.html", "<!doctype html><title>test</title>");
   }
   const port = 20000 + Math.floor(Math.random() * 20000);
+
+  // Run on a copy of wrangler.jsonc without "routes": with routes, wrangler dev makes every
+  // request look like it came to the production domain, and these tests need two local ones.
+  const { config, error } = ts.parseConfigFileTextToJson("wrangler.jsonc", readFileSync("wrangler.jsonc", "utf8"));
+  if (error) throw new Error("can't read wrangler.jsonc");
+  delete config.routes;
+  config.main = resolve(config.main);
+  config.assets.directory = resolve(config.assets.directory);
+  const configFile = join(state, "wrangler.json");
+  writeFileSync(configFile, JSON.stringify(config));
+
   proc = spawn(
     process.execPath,
-    ["node_modules/wrangler/bin/wrangler.js", "dev", "--port", String(port), "--ip", "127.0.0.1",
+    ["node_modules/wrangler/bin/wrangler.js", "dev", "-c", configFile, "--port", String(port), "--ip", "127.0.0.1",
       "--persist-to", state, "--var", "ROOM_TTL_SECONDS:3", "--var", `ADMIN_TOKEN:${ADMIN}`,
       // two domains: localhost = the editor's, 127.0.0.1 = the rooms'
       "--var", `APP_ORIGIN:http://localhost:${port}`, "--var", `ROOM_ORIGIN:http://127.0.0.1:${port}`,
+      "--var", "PRIVATE_EDITOR:true",
       "--show-interactive-dev-session=false"],
     { env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" }, stdio: ["ignore", "pipe", "pipe"] },
   );
@@ -54,6 +70,14 @@ before(async () => {
   });
   base = `http://127.0.0.1:${port}`;
   appBase = `http://localhost:${port}`;
+
+  // the editor is private in these tests: get an invite for the requests below
+  const res = await fetch(`${base}/api/admin/invites`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" },
+    body: JSON.stringify({ label: "tests" }),
+  });
+  INVITE = new URL(((await res.json()) as { link: string }).link).searchParams.get("invite")!;
 });
 
 after(() => {
@@ -64,7 +88,7 @@ after(() => {
 const api = (method: string, path: string, body?: unknown) =>
   fetch(base + path, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", cookie: `myb_invite=${INVITE}` },
     body: body === undefined ? undefined : JSON.stringify(body),
     redirect: "manual",
   });
@@ -229,6 +253,172 @@ test("admin: list and delete rooms (token required)", async () => {
   void hostToken;
 });
 
+test("private editor: invites, cookie, public rooms and offline links", async () => {
+  // another visitor IP, so earlier tests don't eat this one's rate limit
+  const ip = { "cf-connecting-ip": "203.0.113.7" };
+  const get = (u: string, cookie = "") => fetch(u, { redirect: "manual", headers: { ...ip, ...(cookie ? { cookie } : {}) } });
+  // no invite: the private page, and no room creation
+  const locked = await get(`${appBase}/`);
+  assert.equal(locked.status, 403);
+  const lockedHtml = await locked.text();
+  assert.match(lockedHtml, /This page is private/);
+  assert.match(lockedHtml, /<form method="get" action="\/">[\s\S]*name="invite"/, "a box to type the code");
+  const noInvite = await fetch(`${base}/api/bingos`, { method: "POST", headers: ip, body: JSON.stringify({ def }) });
+  assert.equal(noInvite.status, 403);
+
+  // a wrong code: the page says so and shows the box again
+  const wrong = await (await get(`${appBase}/?invite=nope`)).text();
+  assert.match(wrong, /isn't valid/);
+  assert.match(wrong, /name="invite"/);
+
+  // the CLI creates an invite link; opening it stores a cookie and cleans the URL
+  const env = { ...process.env, BINGO_URL: base, BINGO_ADMIN_TOKEN: ADMIN };
+  const cli = (...args: string[]) =>
+    spawnSync(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "scripts/admin.ts", ...args], { env, encoding: "utf8" });
+  const add = cli("invite", "add", "Alice");
+  assert.equal(add.status, 0, add.stderr);
+  const link = add.stdout.match(/https?:\/\/\S+\?invite=\S+/)![0];
+  assert.ok(link.startsWith(appBase), "invite links point to the editor domain");
+  const code = add.stdout.match(/code:\s+(\S+)/)![1];
+  assert.match(code, /^[a-z2-9]{4}-[a-z2-9]{4}$/, "short readable code");
+  // typed sloppily (capitals, spaces instead of the dash): still accepted
+  const typed = await get(`${appBase}/?invite=${encodeURIComponent(" " + code.toUpperCase().replace("-", " ") + " ")}`);
+  assert.equal(typed.status, 302);
+  const open = await get(link);
+  assert.equal(open.status, 302);
+  assert.equal(open.headers.get("location"), "/");
+  const setCookie = open.headers.get("set-cookie")!;
+  assert.match(setCookie, /myb_invite=.+; Path=\/; Max-Age=31536000; HttpOnly; SameSite=Lax/);
+  const cookie = setCookie.split(";")[0];
+  assert.equal((await get(`${appBase}/`, cookie)).status, 200);
+  assert.equal((await fetch(`${base}/api/bingos`, { method: "POST", headers: { ...ip, cookie }, body: JSON.stringify({ def }) })).status, 201);
+
+  // listed, then revoked: locked again
+  const list = cli("invite", "list");
+  assert.match(list.stdout, /Alice/);
+  assert.equal(cli("invite", "revoke", "Alice").status, 0);
+  assert.equal((await get(`${appBase}/`, cookie)).status, 403);
+  assert.equal((await fetch(`${base}/api/bingos`, { method: "POST", headers: { ...ip, cookie }, body: JSON.stringify({ def }) })).status, 403);
+  assert.notEqual(cli("invite", "revoke", "Alice").status, 0, "already gone");
+
+  // your own code: case, spaces and dashes don't matter; too short or duplicate refused
+  assert.equal(cli("invite", "add", "Friends", "--code", "Noel 2026 party").status, 0);
+  assert.equal((await get(`${appBase}/?invite=noel-2026-PARTY`)).status, 302);
+  assert.notEqual(cli("invite", "add", "Short", "--code", "abc").status, 0);
+  assert.notEqual(cli("invite", "add", "Again", "--code", "noel2026party").status, 0);
+
+  // guessing codes is rate limited per IP
+  let slowed = false;
+  for (let i = 0; i < 15 && !slowed; i++) {
+    const r = await fetch(`${appBase}/?invite=guess${i}xyz`, { redirect: "manual", headers: { "cf-connecting-ip": "203.0.113.99" } });
+    slowed = r.status === 429;
+  }
+  assert.ok(slowed, "expected 429 after repeated wrong codes");
+
+  // still public: rooms and offline links
+  const created = await fetch(`${base}/api/bingos`, { method: "POST", headers: { ...ip, cookie: `myb_invite=${INVITE}` }, body: JSON.stringify({ def }) });
+  const { id } = await created.json();
+  assert.equal((await get(`${base}/${id}`)).status, 200);
+  assert.equal((await get(`${appBase}/play`)).status, 200);
+});
+
+test("invites: limited uses, expiry, revoke --all, and the CLI refuses an older site", async () => {
+  const ip = { "cf-connecting-ip": "203.0.113.50" };
+  const get = (u: string, cookie = "") => fetch(u, { redirect: "manual", headers: { ...ip, ...(cookie ? { cookie } : {}) } });
+  const redeem = async (code: string) => {
+    const r = await get(`${appBase}/?invite=${encodeURIComponent(code)}`);
+    return { status: r.status, cookie: (r.headers.get("set-cookie") ?? "").split(";")[0], text: r.status === 302 ? "" : await r.text() };
+  };
+  const env = { ...process.env, BINGO_URL: base, BINGO_ADMIN_TOKEN: ADMIN };
+  const cli = (args: string[], input = "") =>
+    spawnSync(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "scripts/admin.ts", ...args], { env, input, encoding: "utf8" });
+
+  // --uses 2: two browsers get in, the third is refused, the first two keep access
+  const two = cli(["invite", "add", "Two", "--code", "two-browsers-only", "--uses", "2"]);
+  assert.equal(two.status, 0, two.stderr);
+  assert.match(two.stdout, /uses:\s+2 browsers/);
+  const a = await redeem("two-browsers-only");
+  const b = await redeem("TWO BROWSERS ONLY");
+  assert.equal(a.status, 302);
+  assert.equal(b.status, 302);
+  assert.match(a.cookie, /^myb_invite=g:/, "each browser gets its own access token");
+  const c = await redeem("two-browsers-only");
+  assert.equal(c.status, 403);
+  assert.match(c.text, /as many times as allowed/);
+  assert.equal((await get(`${appBase}/`, a.cookie)).status, 200);
+  assert.equal((await get(`${appBase}/`, b.cookie)).status, 200);
+  assert.match(cli(["invite", "list"]).stdout, /Two\s+2\/2 \(used up\)/);
+
+  // "-uses" works like "--uses"; an unknown option is refused instead of joining the name
+  const dash = cli(["invite", "add", "Dash", "--code", "single-dash-uses", "-uses", "1"]);
+  assert.equal(dash.status, 0, dash.stderr);
+  assert.match(dash.stdout, /invite "Dash"/);
+  assert.match(dash.stdout, /uses:\s+1 browser\b/);
+  const typo = cli(["invite", "add", "Typo", "--usse", "2"]);
+  assert.notEqual(typo.status, 0);
+  assert.match(typo.stderr, /Unknown option --usse/);
+  assert.doesNotMatch(cli(["invite", "list"]).stdout, /Typo/, "nothing created on a typo");
+
+  // expiry: the code and the access it gave both end
+  const res = await fetch(`${base}/api/admin/invites`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" },
+    body: JSON.stringify({ label: "Soon", code: "expires-very-soon", expires: Date.now() + 2500 }),
+  });
+  assert.equal(res.status, 201);
+  const soon = await redeem("expires-very-soon");
+  assert.equal(soon.status, 302);
+  assert.equal((await get(`${appBase}/`, soon.cookie)).status, 200);
+  await new Promise((r) => setTimeout(r, 3000));
+  assert.equal((await get(`${appBase}/`, soon.cookie)).status, 403);
+  assert.match((await redeem("expires-very-soon")).text, /has expired/);
+
+  // CLI expiry formats (local time) and a past date
+  const week = cli(["invite", "add", "Week", "--expires", "7d"]);
+  assert.equal(week.status, 0, week.stderr);
+  assert.match(week.stdout, /expires:\s+\d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+  assert.equal(cli(["invite", "add", "Day", "--expires", "2099-12-31"]).status, 0);
+  assert.match(cli(["invite", "list"]).stdout, /Day\s+0\s+2099-12-31 23:59/);
+  assert.notEqual(cli(["invite", "add", "Past", "--expires", "2020-01-01"]).status, 0);
+  assert.notEqual(cli(["invite", "add", "Bad", "--expires", "soonish"]).status, 0);
+
+  // revoke --all (asks to type "revoke"): every code and every access ends
+  assert.match(cli(["invite", "revoke", "--all"], "no\n").stdout, /Cancelled/);
+  assert.equal((await get(`${appBase}/`, a.cookie)).status, 200);
+  const all = cli(["invite", "revoke", "--all"], "revoke\n");
+  assert.equal(all.status, 0, all.stderr);
+  assert.match(all.stdout, /revoked \d+ invites/);
+  assert.equal((await get(`${appBase}/`, a.cookie)).status, 403);
+  assert.match(cli(["invite", "list"]).stdout, /No invites/);
+  // put back the invite the other tests use
+  await fetch(`${base}/api/admin/invites`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" },
+    body: JSON.stringify({ label: "tests", code: INVITE }),
+  });
+
+  // an older site (no /api/admin/version): the CLI stops before changing anything
+  const seen: string[] = [];
+  const old = createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.writeHead(404, { "content-type": "application/json" }).end('{"error":"Not found"}');
+  });
+  await new Promise<void>((r) => old.listen(0, "127.0.0.1", r));
+  const oldUrl = `http://127.0.0.1:${(old.address() as AddressInfo).port}`;
+  const out = await new Promise<{ code: number | null; err: string }>((resolveRun) => {
+    const child = spawn(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "scripts/admin.ts", "invite", "add", "X", "--code", "whatever-code"], {
+      env: { ...process.env, BINGO_URL: oldUrl, BINGO_ADMIN_TOKEN: ADMIN },
+    });
+    let err = "";
+    child.stderr.on("data", (d) => (err += d));
+    child.on("exit", (code) => resolveRun({ code, err }));
+  });
+  old.close();
+  assert.notEqual(out.code, 0);
+  assert.match(out.err, /older version than this tool.*npm run deploy/);
+  assert.deepEqual(seen, ["GET /api/admin/version"], "nothing created on the old site");
+});
+
 test("creating rooms is rate limited per IP", async () => {
   let limited = false;
   for (let i = 0; i < 20 && !limited; i++) {
@@ -241,8 +431,8 @@ test("creating rooms is rate limited per IP", async () => {
 
 test("two domains: editor on one, rooms on the other", async () => {
   const get = (u: string) => fetch(u, { redirect: "manual" });
-  // editor domain: the site
-  const home = await get(`${appBase}/`);
+  // editor domain: the site (with an invite: the editor is private here)
+  const home = await fetch(`${appBase}/`, { redirect: "manual", headers: { cookie: `myb_invite=${INVITE}` } });
   assert.equal(home.status, 200);
   assert.match(await home.text(), /<div id="app">|<title>/);
   // room domain front page -> editor

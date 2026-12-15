@@ -17,6 +17,15 @@
 // Admin (Authorization: Bearer ADMIN_TOKEN, a Worker secret; disabled if unset):
 //   GET    /api/admin/rooms         -> [{ id, title, players, created, updated }]
 //   DELETE /api/admin/rooms/:id     -> 204  (end + delete the room)
+//   GET    /api/admin/invites       -> [{ id, label, created, lastUsed }]
+//   POST   /api/admin/invites       { label, code?, expires?, maxUses? } -> { id, label, code, expires, maxUses, link }
+//   DELETE /api/admin/invites/:idOrLabel -> 204
+//   DELETE /api/admin/invites        -> { revoked }   (all of them)
+//   GET    /api/admin/version        -> { version }   (lets the CLI check the site is up to date)
+//
+// Private editor (PRIVATE_EDITOR = "true"): the editor page and room creation need an
+// invite: type the code on the private page, or open /?invite=CODE. It's then kept in a
+// cookie. Rooms and /play (offline links) stay public.
 //
 // Each room is a Durable Object (worker/room.ts). Requests are rate limited per IP.
 
@@ -37,15 +46,20 @@ export interface Env {
   CREATE_LIMIT?: RateLimit;
   JOIN_LIMIT?: RateLimit;
   WRITE_LIMIT?: RateLimit;
+  INVITE_LIMIT?: RateLimit;
   /** Optional: seconds of inactivity before a room is deleted (default 3 days). */
   ROOM_TTL_SECONDS?: string;
   /** Optional: where the editor lives, e.g. "https://myb.example.com". */
   APP_ORIGIN?: string;
   /** Optional: where rooms live, e.g. "https://bingo.example.com". */
   ROOM_ORIGIN?: string;
+  /** "true": the editor needs an invite (see npm run admin -- invite). */
+  PRIVATE_EDITOR?: string;
 }
 
 const MAX_BODY = 256 * 1024;
+/** Bump when the admin API changes; the CLI refuses to work with an older site. */
+const ADMIN_API_VERSION = 2; // (not exported: a Worker's main module may only export handlers)
 const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"; // no look-alikes (0/o, 1/l)
 
 const json = (status: number, body: unknown) =>
@@ -80,6 +94,116 @@ const room = (env: Env, id: string) => env.ROOMS.get(env.ROOMS.idFromName(id));
 const origin = (v: string | undefined) => (v ?? "").trim().replace(/\/+$/, "");
 const redirect = (location: string, status = 302) => new Response(null, { status, headers: { location } });
 
+// ---------- private editor ----------
+
+const INVITE_COOKIE = "myb_invite";
+const isPrivate = (env: Env) => env.PRIVATE_EDITOR?.trim().toLowerCase() === "true";
+const registryOf = (env: Env) => env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+
+function cookie(request: Request, name: string): string {
+  for (const part of (request.headers.get("cookie") ?? "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(v.join("="));
+  }
+  return "";
+}
+
+async function hasInvite(request: Request, env: Env): Promise<boolean> {
+  const key = cookie(request, INVITE_COOKIE);
+  return !!key && (await registryOf(env).checkAccess(key));
+}
+
+/** The editor page, or the "private" page. /?invite=KEY stores the invite and cleans the URL. */
+async function editorGate(request: Request, env: Env, url: URL): Promise<Response> {
+  const key = url.searchParams.get("invite");
+  if (key !== null) {
+    if (await limited(env.INVITE_LIMIT, request)) return lockedPage("slow");
+    const result = await registryOf(env).redeem(key);
+    if ("error" in result) return lockedPage(result.error);
+    const secure = url.protocol === "https:" ? "; Secure" : "";
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: "/",
+        // this browser's own access token (not the code: the code may be limited to N browsers)
+        "set-cookie": `${INVITE_COOKIE}=g:${result.grant}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`,
+        "cache-control": "no-store",
+      },
+    });
+  }
+  if (await hasInvite(request, env)) {
+    const res = await env.ASSETS.fetch(request);
+    const out = new Response(res.body, res);
+    out.headers.set("cache-control", "no-store");
+    return out;
+  }
+  return lockedPage("private");
+}
+
+/** The private page, with a box to type an invite code (in the browser's language). */
+function lockedPage(reason: "private" | "bad" | "expired" | "used" | "slow"): Response {
+  const t = {
+    en: {
+      title: "This page is private",
+      text: "Making bingos needs an invite code. Bingo links you were given still work.",
+      label: "Invite code",
+      button: "Enter",
+      bad: "This code isn't valid (anymore). Check it, or ask for a new one.",
+      expired: "This code has expired. Ask for a new one.",
+      used: "This code has already been used as many times as allowed. Ask for a new one.",
+      slow: "Too many tries. Wait a minute and try again.",
+    },
+    fr: {
+      title: "Cette page est privée",
+      text: "Créer des bingos nécessite un code d'invitation. Les liens de bingo qu'on vous a donnés fonctionnent toujours.",
+      label: "Code d'invitation",
+      button: "Valider",
+      bad: "Ce code n'est pas (ou plus) valide. Vérifiez-le, ou demandez-en un nouveau.",
+      expired: "Ce code a expiré. Demandez-en un nouveau.",
+      used: "Ce code a déjà été utilisé le nombre de fois autorisé. Demandez-en un nouveau.",
+      slow: "Trop d'essais. Attendez une minute avant de réessayer.",
+    },
+  };
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bingo</title>
+<script>/* old offline links (/#d=…) are public: send them to /play */
+if (location.hash.startsWith("#d=")) location.replace("/play" + location.hash);
+const T = ${JSON.stringify(t)};
+const L = (localStorage.getItem("bingo:lang") || navigator.language || "en").toLowerCase().startsWith("fr") ? T.fr : T.en;
+document.addEventListener("DOMContentLoaded", () => {
+  for (const el of document.querySelectorAll("[data-t]")) el.textContent = L[el.dataset.t];
+  document.documentElement.lang = L === T.fr ? "fr" : "en";
+});</script>
+<style>
+/* colours as variables: each mode sets background AND text together (the app's own palette) */
+:root{color-scheme:light dark;--bg:#f6f4ef;--panel:#fff;--ink:#1d1b18;--line:#dcd6cb;--accent:#d6336c;--bad:#c92a2a}
+@media (prefers-color-scheme:dark){:root{--bg:#17161a;--panel:#222127;--ink:#eceae6;--line:#3a3842;--accent:#f06595;--bad:#ff8787}}
+body{font-family:system-ui,sans-serif;max-width:30rem;margin:14vh auto;padding:0 1.5rem;line-height:1.5;color:var(--ink);background:var(--bg)}
+h1{font-size:1.5rem;margin:0 0 .5rem}p{margin:.25rem 0 1rem}
+form{display:flex;flex-wrap:wrap;gap:.5rem;align-items:end}label{flex:1 1 12rem;display:flex;flex-direction:column;gap:.25rem;font-size:.9rem}
+input,button{font:inherit;padding:.6rem .8rem;border:1px solid var(--line);border-radius:8px}
+input{font-size:1.1rem;letter-spacing:.05em;color:var(--ink);background:var(--panel);caret-color:var(--accent)}
+input:focus{outline:2px solid var(--accent);outline-offset:1px}
+button{cursor:pointer;background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.err{color:var(--bad);font-weight:600}
+</style></head>
+<body>
+<h1 data-t="title">${t.en.title}</h1>
+<p data-t="text">${t.en.text}</p>
+${reason !== "private" ? `<p class="err" data-t="${reason}">${t.en[reason]}</p>` : ""}
+<form method="get" action="/">
+  <label><span data-t="label">${t.en.label}</span>
+    <input name="invite" required autocomplete="off" autocapitalize="none" spellcheck="false" autofocus maxlength="100">
+  </label>
+  <button type="submit" data-t="button">${t.en.button}</button>
+</form>
+</body></html>`;
+  return new Response(html, {
+    status: reason === "slow" ? 429 : 403,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
 /** The site itself (dist/): its index.html, whatever the path. */
 const appPage = (request: Request, env: Env) => env.ASSETS.fetch(new Request(new URL("/", request.url), request));
 
@@ -100,7 +224,38 @@ async function admin(request: Request, env: Env, path: string): Promise<Response
     return json(401, { error: "Unauthorized" });
   }
   const registry = env.REGISTRY.get(env.REGISTRY.idFromName("registry"));
+  if (path === "/api/admin/version" && request.method === "GET") return json(200, { version: ADMIN_API_VERSION });
   if (path === "/api/admin/rooms" && request.method === "GET") return json(200, await registry.list());
+
+  if (path === "/api/admin/invites" && request.method === "GET") return json(200, await registry.listInvites());
+  if (path === "/api/admin/invites" && request.method === "POST") {
+    let label = "";
+    let code: string | undefined;
+    let expires: number | null = null;
+    let maxUses: number | null = null;
+    try {
+      const body = (await request.json()) as { label?: unknown; code?: unknown; expires?: unknown; maxUses?: unknown };
+      label = typeof body.label === "string" ? body.label.trim().slice(0, 40) : "";
+      code = typeof body.code === "string" ? body.code : undefined;
+      if (body.expires != null) expires = Number(body.expires);
+      if (body.maxUses != null) maxUses = Number(body.maxUses);
+    } catch {
+      /* no body */
+    }
+    if (!label) return json(400, { error: "Give the invite a name" });
+    const inv = await registry.addInvite(label, code, { expires, maxUses });
+    if ("error" in inv) return json(400, { error: inv.error });
+    const site = origin(env.APP_ORIGIN) || new URL(request.url).origin;
+    return json(201, { ...inv, link: `${site}/?invite=${encodeURIComponent(inv.code)}` });
+  }
+  if (path === "/api/admin/invites" && request.method === "DELETE") {
+    return json(200, { revoked: await registry.revokeAllInvites() });
+  }
+  const inv = path.match(/^\/api\/admin\/invites\/(.+)$/);
+  if (inv && request.method === "DELETE") {
+    const n = await registry.revokeInvite(decodeURIComponent(inv[1]));
+    return n > 0 ? new Response(null, { status: 204 }) : json(404, { error: "No such invite" });
+  }
   const m = path.match(/^\/api\/admin\/rooms\/([a-z0-9]{6,12})$/);
   if (m && request.method === "DELETE") {
     const existed = await room(env, m[1]).adminEnd();
@@ -112,6 +267,7 @@ async function admin(request: Request, env: Env, path: string): Promise<Response
 
 async function createBingo(request: Request, env: Env): Promise<Response> {
   if (await limited(env.CREATE_LIMIT, request)) return tooMany();
+  if (isPrivate(env) && !(await hasInvite(request, env))) return json(403, { error: "An invite is needed to create bingos" });
   const text = await request.text();
   if (text.length > MAX_BODY) return json(413, { error: "Too large" });
 
@@ -165,6 +321,12 @@ export default {
 
     // the room domain's front page is the editor's
     if (path === "/" && twoDomains && onRoomDomain) return redirect(`${appOrigin}/`);
+
+    // offline links (#d=…) are public, at /play
+    if (path === "/play" && request.method === "GET") return appPage(request, env);
+
+    // the editor, possibly behind invites
+    if (path === "/" && request.method === "GET" && isPrivate(env)) return editorGate(request, env, url);
 
     if (path === "/api/bingos" || path === "/api/bingos/") {
       return request.method === "POST" ? createBingo(request, env) : json(405, { error: "Method not allowed" });

@@ -127,13 +127,19 @@ const EXAMPLE_FR: BingoDef = {
   ],
 };
 
-function freshDraft(): BingoDef {
+/** What a first visit (and "Start blank") shows: one empty category. */
+function blankDraft(): BingoDef {
+  return { v: 1, title: "", size: 5, free: true, categories: [{ name: "", percent: 100, items: [] }] };
+}
+
+/** The example ("Load example"), in the current language. */
+function exampleDraft(): BingoDef {
   return structuredClone(lang() === "fr" ? EXAMPLE_FR : EXAMPLE);
 }
 
 
 export function renderEditor(app: HTMLElement): void {
-  let def: BingoDef = load<BingoDef>(DRAFT_KEY) ?? freshDraft();
+  let def: BingoDef = load<BingoDef>(DRAFT_KEY) ?? blankDraft();
   if (def.snow && !def.theme) def.theme = "winter"; // drafts from before themes
   delete def.snow;
   def.random = { ...DEFAULT_RANDOM, ...def.random };
@@ -461,7 +467,7 @@ export function renderEditor(app: HTMLElement): void {
           class: "link",
           onclick: () => {
             if (confirm(L().editor.confirmExample)) {
-              def = freshDraft();
+              def = exampleDraft();
               save(DRAFT_KEY, def);
               draw();
             }
@@ -472,7 +478,7 @@ export function renderEditor(app: HTMLElement): void {
           class: "link",
           onclick: () => {
             if (confirm(L().editor.confirmBlank)) {
-              def = { v: 1, title: "", size: 5, free: true, categories: [{ name: "", percent: 100, items: [] }] };
+              def = blankDraft();
               save(DRAFT_KEY, def);
               draw();
             }

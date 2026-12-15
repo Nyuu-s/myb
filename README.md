@@ -50,6 +50,8 @@ npm test         # unit tests + the Worker run locally (node:test)
 npm start        # build, then everything on http://localhost:8787 (like production)
 ```
 
+Local runs always use a single local domain (`localhost`), even when `wrangler.jsonc` has
+your production domains, so testing locally never sends you to the real site.
 `npm run dev` alone works for offline links; Vite forwards `/api` (including the
 WebSocket) and `/b/` to the local Worker when it runs.
 
@@ -113,11 +115,51 @@ Settings in `wrangler.jsonc`:
 | `ratelimits` `CREATE_LIMIT` | 10 / 60 s per IP | creating rooms |
 | `ratelimits` `JOIN_LIMIT` | 30 / 60 s per IP | joining rooms |
 | `ratelimits` `WRITE_LIMIT` | 300 / 60 s per IP | saving cards, leaving, removing, ending |
+| `ratelimits` `INVITE_LIMIT` | 10 / 60 s per IP | typing invite codes |
 
 Logs: `npx wrangler tail`, or Workers & Pages > myb > Logs in the dashboard (observability is on).
 
 Without Cloudflare (e.g. GitHub Pages), the static `dist/` still works with offline links;
 the editor simply doesn't offer short links. `vite.config.ts` uses `base: "./"` for sub-paths.
+
+## Private editor (invite codes)
+
+To keep the editor for invited people only, set in `wrangler.jsonc`:
+
+```jsonc
+"PRIVATE_EDITOR": "true"
+```
+
+and `npm run deploy`. Then create invite codes (needs the admin setup below):
+
+```sh
+npm run admin -- invite add Friends                            # a short code like k7q2-m9xd (+ a link)
+npm run admin -- invite add Family --code "noel 2026 family"   # or choose your own (8+ characters)
+npm run admin -- invite add Party --uses 10 --expires 7d       # 10 browsers at most, for a week
+npm run admin -- invite list                                   # uses, expiry, last use
+npm run admin -- invite revoke Friends                         # by name or id: stops working at once
+npm run admin -- invite revoke --all                           # every invite (asks to confirm)
+```
+
+- `--expires`: `30m`, `12h`, `7d`, `2w`, `2026-12-31` (until the end of that day) or
+  `"2026-12-31 18:00"`, in your computer's local time. When it passes, the code stops working
+  **and** everyone who got in with it loses access.
+- `--uses N`: the code works for N browsers. After that, new people are told it's used up;
+  the N who got in keep their access.
+- Revoking ends the code and all the access it gave.
+
+The CLI checks that the site runs the same version before changing invites: if you forgot
+to `npm run deploy`, it says so and changes nothing.
+
+Without an invite, the editor shows "This page is private" with an **Invite code** box.
+Typing the code there (capitals, spaces and dashes don't matter) or opening the printed link
+is enough: the browser then gets its own access key in a secure cookie. One code can be shared with
+several people, so you only need your computer to create or revoke codes.
+
+The server refuses to create rooms without a valid invite, and wrong codes are rate limited
+per IP (10 tries a minute). **Rooms and offline links stay public**: anyone with a bingo link
+can still play (offline links live at `/play#d=…`; older `/#d=…` links are forwarded there).
+Only a hash of each code is stored.
 
 ## Admin: list and delete rooms
 
@@ -136,6 +178,7 @@ npm run admin -- list                 # rooms, most recently active first
 npm run admin -- delete <id> [<id>…]  # end + delete rooms (players see "room ended")
 npm run admin -- prune 1              # delete rooms inactive for more than 1 day (asks first)
 npm run admin -- wipe                 # delete every room (type "wipe" to confirm)
+npm run admin -- invite add <name>    # invite codes for the private editor (see above)
 ```
 
 For the local Worker (`npm start`): `npm run admin -- setup --local`, then restart it.
@@ -184,6 +227,9 @@ later, and the tests will tell you if it behaves the same.
 | `GET /b/:id` | older short links: redirect to `/:id` |
 | `GET /api/admin/rooms` | admin: list rooms (`Authorization: Bearer <ADMIN_TOKEN>`) |
 | `DELETE /api/admin/rooms/:id` | admin: end + delete a room |
+| `GET/POST/DELETE /api/admin/invites`, `DELETE /api/admin/invites/:name` | admin: invites for the private editor |
+| `GET /api/admin/version` | admin: API version (the CLI checks it) |
+| `GET /play` | offline links (`#d=…`), public even when the editor is private |
 
 Players' grids aren't stored: only their seed and taps. Every client regenerates any
 card from the bingo + seed, which is what makes watching other players cheap.

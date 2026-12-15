@@ -379,6 +379,7 @@ const fr: Messages = {
     "No such bingo": "Ce bingo n'existe pas (ou plus)",
     "No such player": "Ce joueur n'est plus dans la salle",
     "Too many requests": "Trop de requêtes, réessayez dans un instant",
+    "An invite is needed to create bingos": "Une invitation est nécessaire pour créer des bingos",
   },
 };
 
