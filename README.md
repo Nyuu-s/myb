@@ -2,16 +2,30 @@
 
 Customizable bingo with no accounts and no server.
 
-- **Make**: write sentences grouped into categories, give each category a percentage
-  (must total 100), choose grid size (3×3 to 7×7) and an optional free centre.
-  Generation is blocked if a category has fewer sentences than the cells it needs.
-  Each category has an on/off switch: off categories stay in your draft but are left out
-  of the grid. "Split % evenly" shares the 100% between the active ones; "Auto balance"
-  spreads cells as evenly as possible while never asking a category for more sentences than
-  it has, so it works whenever the active categories have enough sentences in total.
+- **Make**: write sentences grouped into categories, choose grid size (3×3 to 7×7) and an
+  optional joker in the centre (its own checkbox, separate from the jokers setting). "Share by" sets how categories are sized:
+  - **Cells** (default): each category gets a number of cells, from 1 to its number of
+    sentences (empty = all its sentences).
+  - **%**: each category gets a percentage (must total 100). "Split % evenly" shares the 100%
+    between the active ones; "Auto balance" spreads cells as evenly as possible while never
+    asking a category for more sentences than it has.
+  Switching between the two keeps the grid as close as possible to what it was.
+  Each category has an on/off switch: off categories stay in your draft but are left out.
+- **Jokers** (on by default): already-crossed squares with a jester hat drawn
+  behind them. Two modes:
+  - **Auto**: jokers fill exactly the cells the sentences don't (0 when there are enough),
+    so a grid can always be made.
+  - **Random per player (replaces sentences)**: the sentences must fill the grid first
+    (extra ones are scaled down as usual); each player then gets between min and max of
+    their sentences swapped for jokers.
+  A row made only of jokers is not a bingo.
+  With jokers off it's strict: in Cells mode the numbers must add up to the grid exactly,
+  in % mode a category can't ask for more cells than it has sentences.
+  Bingos made before this (no "Share by" / jokers in the link) keep % mode with no jokers,
+  and give exactly the same grids as before.
 - **Colours**: categories are shown as an underline (default) or as a filled background
   ("Category colour" in the editor), and an accent colour picker sets the pink used for the
-  banner, FREE, counters and marks. Both are part of the share link.
+  banner, jokers, counters and marks. Both are part of the share link.
 - **Font**: Fredoka by default; the editor's "Font" menu lets you try others from a fixed list
   (`src/fonts.ts`, bundled with @fontsource, each font loaded only when used). Part of the share link.
 - **Themes** (`src/themes.ts`): Winter (snow caps on the title + falling snow), Halloween (slime
@@ -25,7 +39,7 @@ Customizable bingo with no accounts and no server.
   looks like a normal one until the last tap crosses it. Right-click / long-press undoes one tap.
 - **Save / Import**: "Save" downloads the whole draft (inactive categories included) as a
   `.bingo.json` file; "Import" loads one back into the editor.
-- **Confetti** on every new BINGO line, and a bigger burst on a full card (`src/confetti.ts`, no sound, off with reduced motion).
+- **Confetti** on every new BINGO line, and a bigger burst on a full card (`src/confetti.ts`, no sound, off with reduced motion). Each completed row, column or diagonal gets a line drawn across it (animated when it happens, shown as is after a reload).
 - **English / French** (`src/i18n.ts`): picked from the browser language, switchable from the editor and the play page. All texts live in that one file.
 - **Print cards**: from the editor or the play page, print N different random cards (one per page) or save them as PDF.
 - **Live rooms** (Cloudflare Worker): short links like `/x7k2p9`; players join with a name, see who is
@@ -196,7 +210,8 @@ Rooms created before the registry existed appear in the list the next time someo
 | File | Role |
 | --- | --- |
 | `src/main.ts` | Entry point, routes `/<id>` → live room, `#d=…` → offline play, otherwise → editor |
-| `src/generate.ts` | PRNG, percent → cell allocation, validation, grid generation, win lines |
+| `src/generate.ts` | PRNG, cells/percent → cell allocation, jokers, validation, grid generation, win lines |
+| `src/cellkinds.ts` | Special cells (centre square, joker): label, picture, pre-crossed. Add a new kind here |
 | `src/editor.ts` | Editor view |
 | `src/play.ts` | The game (grid, banner, buttons), shared by offline links and rooms |
 | `src/room.ts`, `src/api.ts` | Live room: join screen, players panel, host controls, private links |

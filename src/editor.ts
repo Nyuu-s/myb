@@ -8,7 +8,7 @@ import { closeIcon, resetIcon } from "./icons.ts";
 import { downloadBingo, parseBingo, pickFile } from "./bingofile.ts";
 import { renderPrint } from "./print.ts";
 import { createShort } from "./api.ts";
-import { DEFAULT_RANDOM, MAX_COUNT, MAX_SIZE, MIN_SIZE, cleanItems, autoBalance, effectivePercents, generate, isActive, parseItems, playableCells, randomSeed, validate } from "./generate.ts";
+import { DEFAULT_RANDOM, MAX_COUNT, MAX_SIZE, MIN_SIZE, allocate, cleanItems, autoBalance, autoJokers, countMode, effectivePercents, generate, isActive, jokersOn, rangeJokers, parseItems, playableCells, randomSeed, validate, wantedCells } from "./generate.ts";
 import { renderGrid, renderLegend } from "./grid.ts";
 import { DRAFT_KEY, hostKey, load, save } from "./storage.ts";
 import { encodeDef, shareUrl } from "./share.ts";
@@ -19,10 +19,13 @@ const EXAMPLE: BingoDef = {
   size: 5,
   free: true,
   theme: "winter",
+  mode: "count",
+  jokers: { on: true },
   categories: [
     {
       name: "Classics",
       percent: 50,
+      count: 12,
       items: [
         "“Can you see my screen?”",
         "Someone is on mute",
@@ -43,6 +46,7 @@ const EXAMPLE: BingoDef = {
     {
       name: "Boss",
       percent: 30,
+      count: 7,
       items: [
         "Mentions Q4",
         "“Synergy” x3",
@@ -58,6 +62,7 @@ const EXAMPLE: BingoDef = {
     {
       name: "Rare",
       percent: 20,
+      count: 5,
       items: [
         "Meeting ends early",
         "Someone's kid appears",
@@ -76,10 +81,13 @@ const EXAMPLE_FR: BingoDef = {
   size: 5,
   free: true,
   theme: "winter",
+  mode: "count",
+  jokers: { on: true },
   categories: [
     {
       name: "Classiques",
       percent: 50,
+      count: 12,
       items: [
         "«\u00a0Vous voyez mon écran\u00a0?\u00a0»",
         "Quelqu'un est en sourdine",
@@ -100,6 +108,7 @@ const EXAMPLE_FR: BingoDef = {
     {
       name: "Chef",
       percent: 30,
+      count: 7,
       items: [
         "Parle du T4",
         "«\u00a0Synergie\u00a0» x3",
@@ -115,6 +124,7 @@ const EXAMPLE_FR: BingoDef = {
     {
       name: "Rare",
       percent: 20,
+      count: 5,
       items: [
         "La réunion finit en avance",
         "Un enfant apparaît à l'écran",
@@ -129,7 +139,7 @@ const EXAMPLE_FR: BingoDef = {
 
 /** What a first visit (and "Start blank") shows: one empty category. */
 function blankDraft(): BingoDef {
-  return { v: 1, title: "", size: 5, free: true, categories: [{ name: "", percent: 100, items: [] }] };
+  return { v: 1, title: "", size: 5, free: true, mode: "count", jokers: { on: true }, categories: [{ name: "", percent: 100, items: [] }] };
 }
 
 /** The example ("Load example"), in the current language. */
@@ -149,6 +159,8 @@ export function renderEditor(app: HTMLElement): void {
   const shareOut = h("div", { class: "share-out" });
   const createBtn = h("button", { type: "button", class: "primary" }, L().editor.create);
   const badges: HTMLElement[] = [];
+  const countInputs: (HTMLInputElement | undefined)[] = [];
+  const jokersAuto = h("span", {});
 
   const commit = () => {
     save(DRAFT_KEY, def);
@@ -168,14 +180,38 @@ export function renderEditor(app: HTMLElement): void {
       }
       const counted = parseItems(c.items).filter((it) => it.count > 1).length;
       b.textContent = L().editor.badge(v.counts[i], v.available[i], counted);
-      b.classList.toggle("bad", v.counts[i] > v.available[i]);
+      b.classList.toggle("bad", countMode(def) ? (c.count ?? 0) > v.available[i] : v.counts[i] > v.available[i]);
+      // the count box follows the sentences: at most all of them, "all" until a number is typed
+      const input = countInputs[i];
+      if (input) {
+        input.max = String(Math.max(1, v.available[i]));
+        if (c.count === undefined && document.activeElement !== input) input.value = String(v.available[i]);
+      }
     });
+    const cells = playableCells(def);
+    jokersAuto.textContent = L().editor.jokersAuto(v.missing);
+    const share = countMode(def)
+      ? autoJokers(def)
+        ? null
+        : (() => {
+            const given = wantedCells(def, v.available).reduce((a, b) => a + b, 0);
+            const fits = rangeJokers(def) ? given >= cells : given === cells;
+            return h("span", { class: fits ? "ok" : "bad" }, L().editor.sentencesGiven(given));
+          })()
+      : h("span", { class: Math.abs(total - 100) < 1e-9 ? "ok" : "bad" }, L().editor.assigned(+total.toFixed(2)));
+    const withJokers = autoJokers(def)
+      ? h("span", { class: "ok" }, L().editor.sentencesPlusJokers({ min: cells - v.missing, max: cells - v.missing }, v.jokers))
+      : rangeJokers(def)
+        ? h("span", {}, L().editor.jokersSwapped(v.jokers))
+        : null;
     status.replaceChildren(
       h(
         "p",
         { class: "totals" },
-        L().editor.cellsToFill(playableCells(def)),
-        h("span", { class: Math.abs(total - 100) < 1e-9 ? "ok" : "bad" }, L().editor.assigned(+total.toFixed(2))),
+        L().editor.cellsToFill(cells),
+        share,
+        share && withJokers ? " · " : null,
+        withJokers,
       ),
       v.ok
         ? h("p", { class: "ok" }, L().editor.ready)
@@ -218,7 +254,14 @@ export function renderEditor(app: HTMLElement): void {
       title: def.title.trim(),
       categories: def.categories
         .filter(isActive)
-        .map((c) => ({ name: c.name.trim(), percent: c.percent, items: cleanItems(c.items) })),
+        .map((c) => ({
+          name: c.name.trim(),
+          percent: c.percent,
+          ...(countMode(def) && c.count !== undefined ? { count: c.count } : {}),
+          items: cleanItems(c.items),
+        })),
+      mode: countMode(def) ? "count" : undefined,
+      jokers: jokersOn(def) ? def.jokers : undefined,
       random: def.random?.on && def.random.percent > 0 ? def.random : undefined,
       fill: def.fill || undefined,
       accent: def.accent || undefined,
@@ -312,23 +355,41 @@ export function renderEditor(app: HTMLElement): void {
             commit();
           },
         }),
-        h(
-          "label",
-          { class: "percent" },
-          h("input", {
-            type: "number",
-            min: 0,
-            max: 100,
-            step: "any",
-            value: c.percent,
-            "aria-label": L().editor.percentage,
-            oninput: (e: Event) => {
-              c.percent = (e.target as HTMLInputElement).valueAsNumber;
-              commit();
-            },
-          }),
-          "%",
-        ),
+        countMode(def)
+          ? h(
+              "label",
+              { class: "percent cells" },
+              (countInputs[i] = h("input", {
+                type: "number",
+                min: 1,
+                step: 1,
+                value: c.count ?? "",
+                "aria-label": L().editor.cellCount,
+                oninput: (e: Event) => {
+                  const n = (e.target as HTMLInputElement).valueAsNumber;
+                  c.count = Number.isFinite(n) ? Math.max(0, Math.round(n)) : undefined;
+                  commit();
+                },
+              }) as HTMLInputElement),
+              h("span", { class: "unit" }, L().editor.cellsUnit(2)),
+            )
+          : h(
+              "label",
+              { class: "percent" },
+              h("input", {
+                type: "number",
+                min: 0,
+                max: 100,
+                step: "any",
+                value: c.percent,
+                "aria-label": L().editor.percentage,
+                oninput: (e: Event) => {
+                  c.percent = (e.target as HTMLInputElement).valueAsNumber;
+                  commit();
+                },
+              }),
+              "%",
+            ),
         h("button", {
           type: "button",
           class: "icon",
@@ -355,6 +416,118 @@ export function renderEditor(app: HTMLElement): void {
     );
   };
 
+  /** "Share by: Cells | %". Switching keeps the grid as close as possible to what it was. */
+  const modeSwitch = () => {
+    const pick = (count: boolean) => {
+      if (count === countMode(def)) return;
+      const v = validate(def);
+      if (count) {
+        def.categories.forEach((c, i) => (c.count = isActive(c) && v.counts[i] > 0 ? v.counts[i] : undefined));
+        def.mode = "count";
+      } else {
+        const want = wantedCells(def, v.available);
+        const sum = want.reduce((a, b) => a + b, 0);
+        const active = def.categories.map(isActive);
+        const n = active.filter(Boolean).length;
+        const p = sum > 0
+          ? allocate(want.map((w) => (w * 100) / sum), 100)
+          : allocate(active.map((a) => (a && n ? 100 / n : 0)), 100);
+        def.categories.forEach((c, i) => (c.percent = p[i]));
+        def.mode = "percent";
+      }
+      save(DRAFT_KEY, def);
+      draw();
+    };
+    const btn = (count: boolean, label: string, title: string) =>
+      h("button", {
+        type: "button",
+        title,
+        "aria-pressed": String(countMode(def) === count),
+        onclick: () => pick(count),
+      }, label);
+    return h(
+      "div",
+      { class: "mode-switch", role: "group", "aria-label": L().editor.shareBy },
+      h("span", { class: "muted small" }, L().editor.shareBy),
+      btn(true, L().editor.byCells, L().editor.byCellsTitle),
+      btn(false, L().editor.byPercent, L().editor.byPercentTitle),
+    );
+  };
+
+  const jokersPanel = () => {
+    const j = def.jokers ?? { on: false };
+    const cells = playableCells(def);
+    const range = j.min !== undefined && j.max !== undefined;
+    const set = (next: BingoDef["jokers"]) => {
+      def.jokers = next;
+      save(DRAFT_KEY, def);
+      draw();
+    };
+    const num = (field: "min" | "max", label: string) =>
+      h(
+        "label",
+        {},
+        label,
+        h("input", {
+          type: "number",
+          min: 0,
+          max: cells,
+          step: 1,
+          value: j[field] ?? "",
+          oninput: (e: Event) => {
+            const n = (e.target as HTMLInputElement).valueAsNumber;
+            // read the current value: `j` is from the last full redraw, the other box may have changed since
+            def.jokers = { ...(def.jokers ?? j), [field]: Number.isFinite(n) ? n : 0 };
+            commit();
+          },
+        }),
+      );
+    const radio = (isRange: boolean, label: Node | string) =>
+      h(
+        "label",
+        { class: "check" },
+        h("input", {
+          type: "radio",
+          name: "jokers-mode",
+          checked: range === isRange,
+          disabled: !j.on,
+          onchange: () => {
+            if (!isRange) return set({ on: true });
+            set({ on: true, min: Math.min(2, cells), max: Math.min(4, cells) });
+          },
+        }),
+        label,
+      );
+    return h(
+      "section",
+      { class: "ed-sec counters jokers" + (j.on ? "" : " off") },
+      h("h2", {}, L().editor.jokersTitle),
+      h("p", { class: "muted small" }, j.on ? L().editor.jokersHelp : L().editor.jokersOffHelp),
+      h(
+        "div",
+        { class: "settings" },
+        h(
+          "label",
+          { class: "check" },
+          h("input", {
+            type: "checkbox",
+            checked: j.on,
+            onchange: (e: Event) => set((e.target as HTMLInputElement).checked ? { on: true } : undefined),
+          }),
+          L().editor.jokersOn,
+        ),
+      ),
+      h(
+        "div",
+        { class: "settings" },
+        h("div", { class: "joker-modes" }, radio(false, jokersAuto), radio(true, L().editor.jokersRange)),
+        j.on && range ? num("min", L().editor.jokersMin) : null,
+        j.on && range ? num("max", L().editor.jokersMax) : null,
+      ),
+      j.on && range ? h("p", { class: "muted small" }, L().editor.jokersRangeHelp) : null,
+    );
+  };
+
   const randomPanel = () => {
     const r = def.random!;
     const num = (field: "percent" | "min" | "max", label: string, min: number, max: number) =>
@@ -377,7 +550,7 @@ export function renderEditor(app: HTMLElement): void {
       );
     return h(
       "section",
-      { class: "counters" + (r.on ? "" : " off") },
+      { class: "ed-sec counters" + (r.on ? "" : " off") },
       h("h2", {}, L().editor.countersTitle),
       h("p", { class: "muted small" }, L().editor.countersHelp1, h("code", {}, "x3"), L().editor.countersHelp2),
       h(
@@ -406,6 +579,7 @@ export function renderEditor(app: HTMLElement): void {
 
   const draw = () => {
     badges.length = 0;
+    countInputs.length = 0;
     def.random = { ...DEFAULT_RANDOM, ...def.random }; // drafts from older versions / "Start blank" have none
     applyAccent(app, def.accent);
     applyFont(app, def.font);
@@ -488,6 +662,10 @@ export function renderEditor(app: HTMLElement): void {
       ),
       h(
         "section",
+        { class: "ed-sec ed-first" },
+        h("h2", {}, L().editor.gridSettings),
+      h(
+        "div",
         { class: "settings main-settings" },
         h("label", {}, L().editor.title, h("input", {
           type: "text",
@@ -600,7 +778,11 @@ export function renderEditor(app: HTMLElement): void {
           ),
         ),
       ),
-      h("h2", {}, L().editor.categories),
+      ),
+      h(
+        "section",
+        { class: "ed-sec" },
+      h("div", { class: "cat-head" }, h("h2", {}, L().editor.categories), modeSwitch()),
       h("div", { class: "categories" }, ...def.categories.map(categoryCard)),
       h(
         "div",
@@ -613,7 +795,7 @@ export function renderEditor(app: HTMLElement): void {
             draw();
           },
         }, L().editor.addCategory),
-        h("button", {
+        countMode(def) ? null : h("button", {
           type: "button",
           disabled: !def.categories.some(isActive),
           onclick: () => {
@@ -625,7 +807,7 @@ export function renderEditor(app: HTMLElement): void {
             draw();
           },
         }, L().editor.split),
-        h("button", {
+        countMode(def) ? null : h("button", {
           type: "button",
           title: L().editor.autoBalanceTitle,
           disabled: !def.categories.some(isActive),
@@ -641,6 +823,8 @@ export function renderEditor(app: HTMLElement): void {
           },
         }, L().editor.autoBalance),
       ),
+      ),
+      jokersPanel(),
       randomPanel(),
       status,
       h(

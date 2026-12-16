@@ -31,6 +31,7 @@ export function parseBingo(text: string): BingoDef {
       name: typeof cat.name === "string" ? cat.name : "",
       percent: Math.max(0, num(cat.percent, 0)),
       items: (cat.items as unknown[]).filter((s): s is string => typeof s === "string"),
+      ...(typeof cat.count === "number" && Number.isFinite(cat.count) ? { count: Math.max(0, Math.round(cat.count)) } : {}),
       ...(cat.active === false ? { active: false } : {}),
     };
   });
@@ -42,6 +43,19 @@ export function parseBingo(text: string): BingoDef {
     free: o.free !== false,
     categories,
   };
+
+  if (o.mode === "count") def.mode = "count";
+  const j = o.jokers as Record<string, unknown> | undefined;
+  if (j && typeof j === "object" && j.on === true) {
+    const cells = def.size * def.size;
+    def.jokers = { on: true };
+    if (typeof j.min === "number" && typeof j.max === "number") {
+      const lo = int(j.min, 0, cells, 0);
+      const hi = int(j.max, 0, cells, 0);
+      def.jokers.min = Math.min(lo, hi);
+      def.jokers.max = Math.max(lo, hi);
+    }
+  }
 
   const r = o.random as Record<string, unknown> | undefined;
   if (r && typeof r === "object") {

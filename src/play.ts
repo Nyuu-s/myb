@@ -7,8 +7,9 @@ import { renderPrint } from "./print.ts";
 import { applyFont } from "./fonts.ts";
 import { decorateTitle, startAmbient, stopAmbient } from "./themes.ts";
 import { partyIcon } from "./icons.ts";
-import { MAX_COUNT, completedLines, hasFreeCell, generate, randomSeed, validate } from "./generate.ts";
-import { renderGrid, renderLegend } from "./grid.ts";
+import { isPreCrossed } from "./cellkinds.ts";
+import { MAX_COUNT, completedLines, generate, randomSeed, validate } from "./generate.ts";
+import { renderGrid, renderLegend, showWinLines } from "./grid.ts";
 import { type PlayState, load, playKey, save } from "./storage.ts";
 import { bingoId, decodeDef } from "./share.ts";
 
@@ -96,7 +97,7 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
     const cells = generate(def, state.seed);
     const hits = state.hits;
     cells.forEach((c, i) => {
-      if (c.text === null) hits[i] = 1; // free square is always crossed
+      if (isPreCrossed(c)) hits[i] = 1; // centre square, jokers…
       hits[i] = Math.min(hits[i], c.target);
     });
     const isCrossed = (i: number) => hits[i] >= cells[i].target;
@@ -109,7 +110,7 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
     // undo one tap (right-click on desktop, long-press on most phones)
     buttons.forEach((b, i) =>
       b.addEventListener("contextmenu", (e) => {
-        if (cells[i].text === null) return;
+        if (isPreCrossed(cells[i])) return;
         e.preventDefault();
         if (hits[i] > 0) {
           hits[i]--;
@@ -121,7 +122,7 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
 
     const update = () => {
       const crossed = cells.map((_, i) => isCrossed(i));
-      const done = completedLines(def.size, crossed);
+      const done = completedLines(def.size, crossed, cells);
       const winning = new Set(done.flat());
       buttons.forEach((b, i) => {
         const t = cells[i].target;
@@ -147,6 +148,7 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
         banner.classList.add("pop");
         celebrate(all && !wasFull);
       }
+      showWinLines(root, def.size, done, shownLines >= 0);
       shownLines = done.length;
       wasFull = all;
     };
@@ -178,7 +180,9 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
         h("button", {
           type: "button",
           onclick: () => {
-            if (state.hits.some((x, i) => x > 0 && !(hasFreeCell(def) && i === Math.floor(cellCount / 2))) && !confirm(L().game.confirmClear)) return;
+            const cells = generate(def, state.seed);
+            // centre square, jokers… are always crossed: they don't count as progress to lose
+            if (state.hits.some((x, i) => x > 0 && !isPreCrossed(cells[i])) && !confirm(L().game.confirmClear)) return;
             state.hits.fill(0);
             draw();
           },

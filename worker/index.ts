@@ -281,7 +281,12 @@ async function createBingo(request: Request, env: Env): Promise<Response> {
   // same cleaning as the editor's share link: active categories, clean sentences
   def.categories = def.categories
     .filter(isActive)
-    .map((c) => ({ name: c.name.trim(), percent: c.percent, items: cleanItems(c.items) }));
+    .map((c) => ({
+      name: c.name.trim(),
+      percent: c.percent,
+      ...(c.count !== undefined ? { count: c.count } : {}),
+      items: cleanItems(c.items),
+    }));
   def.title = def.title.trim();
   const v = validate(def);
   if (!v.ok) return json(400, { error: v.errors.join(" ") });

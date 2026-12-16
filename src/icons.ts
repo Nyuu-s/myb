@@ -52,3 +52,24 @@ export const partyIcon = () =>
   );
 
 export const chevronIcon = () => icon(["M6 15l6-6 6 6"]);
+
+/** Jester hat (behind joker cells): a tall point and two drooping ones with bells, on a band. Filled shape. */
+export const jesterHatIcon = (): SVGSVGElement => {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 64 64");
+  svg.setAttribute("class", "kind-icon");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "currentColor");
+  const add = (tag: string, attrs: Record<string, string | number>) => {
+    const el = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    svg.append(el);
+  };
+  // side points droop outwards, bells at the tips
+  add("path", { d: "M14 47 C12 34 14 22 22 16 C14 17 7 22 4 33 C10 31 13 38 20 47 Z" });
+  add("path", { d: "M50 47 C52 34 50 22 42 16 C50 17 57 22 60 33 C54 31 51 38 44 47 Z" });
+  add("path", { d: "M21 46 C22 30 26 16 32 7 C38 16 42 30 43 46 Z", opacity: 0.85 });
+  add("rect", { x: 11, y: 45, width: 42, height: 10, rx: 4 });
+  for (const [cx, cy] of [[4, 35], [60, 35], [32, 6]]) add("circle", { cx, cy, r: 4.5 });
+  return svg;
+};

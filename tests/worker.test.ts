@@ -170,6 +170,26 @@ test("rejects invalid input", async () => {
   assert.equal((await api("POST", "/api/bingos", { def: "x".repeat(300 * 1024) })).status, 413);
 });
 
+test("rooms keep cell counts and jokers", async () => {
+  const jdef = {
+    v: 1, title: "Jokers", size: 3, free: true, mode: "count", jokers: { on: true, min: 1, max: 3 },
+    categories: [{ name: "A", percent: 0, count: 8, items: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }],
+  };
+  // own address, so these two rooms don't count against the other tests' creation limit
+  const post = (body: unknown) =>
+    fetch(base + "/api/bingos", { method: "POST", headers: { "content-type": "application/json", cookie: `myb_invite=${INVITE}`, "cf-connecting-ip": "203.0.113.40" }, body: JSON.stringify(body) });
+  const created = await post({ def: jdef });
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  const got = await (await api("GET", `/api/bingos/${id}`)).json();
+  assert.equal(got.def.mode, "count");
+  assert.equal(got.def.categories[0].count, 8);
+  assert.deepEqual(got.def.jokers, { on: true, min: 1, max: 3 });
+  // random jokers replace sentences: 4 sentences for an 8-cell grid is refused
+  const strict = await post({ def: { ...jdef, categories: [{ ...jdef.categories[0], count: 4 }] } });
+  assert.equal(strict.status, 400);
+});
+
 test("leaving, removing players and ending the room", async () => {
   const { id, hostToken } = await (await api("POST", "/api/bingos", { def })).json();
   const join = async (name: string) => (await api("POST", `/api/bingos/${id}/players`, { name })).json();

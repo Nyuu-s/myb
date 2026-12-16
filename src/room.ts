@@ -5,7 +5,8 @@ import { ApiError, type Identity, type RemotePlayer, endRoom, fetchBingo, join, 
 import { applyAccent, copyText, flash, h } from "./dom.ts";
 import { applyFont } from "./fonts.ts";
 import { completedLines, generate } from "./generate.ts";
-import { renderGrid } from "./grid.ts";
+import { isSentence } from "./cellkinds.ts";
+import { renderGrid, showWinLines } from "./grid.ts";
 import { chevronIcon, closeIcon } from "./icons.ts";
 import { loadPlayState, mountGame, showError } from "./play.ts";
 import { decorateTitle, startAmbient, stopAmbient } from "./themes.ts";
@@ -243,9 +244,9 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
     if (p.seed === null || !p.hits) return null;
     const cells = cellsFor(p.seed);
     const crossed = cells.map((c, i) => (p.hits![i] ?? 0) >= c.target);
-    const playable = cells.filter((c) => c.text !== null).length;
-    const done = cells.filter((c, i) => c.text !== null && crossed[i]).length;
-    const lines = completedLines(def.size, crossed).length;
+    const playable = cells.filter(isSentence).length;
+    const done = cells.filter((c, i) => isSentence(c) && crossed[i]).length;
+    const lines = completedLines(def.size, crossed, cells).length;
     return { cells, crossed, done, playable, lines, full: crossed.every(Boolean) };
   };
 
@@ -322,7 +323,9 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
       return;
     }
     const { root, buttons } = renderGrid(def, pr.cells);
-    const winning = new Set(completedLines(def.size, pr.crossed).flat());
+    const done = completedLines(def.size, pr.crossed, pr.cells);
+    const winning = new Set(done.flat());
+    showWinLines(root, def.size, done, false);
     buttons.forEach((b, i) => {
       b.classList.toggle("crossed", pr.crossed[i]);
       b.classList.toggle("win", winning.has(i));

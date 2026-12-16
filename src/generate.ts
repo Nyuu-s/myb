@@ -1,5 +1,6 @@
 import type { BingoDef, Cell, RandomCounters } from "./types.ts";
 import { L } from "./i18n.ts";
+import { isSentence, specialCell } from "./cellkinds.ts";
 
 export const MIN_SIZE = 3;
 export const MAX_SIZE = 7;
@@ -52,10 +53,48 @@ export function allocate(percents: number[], total: number): number[] {
 export interface Validation {
   ok: boolean;
   errors: string[];
-  /** Cells each category will get (aligned with def.categories). */
+  /** Cells each category gets (aligned with def.categories), before any joker. */
   counts: number[];
   /** Usable (non-empty, de-duplicated) sentences per category. */
   available: number[];
+  /** Cells no sentence fills (auto jokers fill them; otherwise it's an error unless 0). */
+  missing: number;
+  /** Jokers per grid (min–max over all players), 0–0 when jokers are off. */
+  jokers: { min: number; max: number };
+}
+
+export const jokersOn = (def: Pick<BingoDef, "jokers">) => def.jokers?.on === true;
+/** Jokers replace min–max random sentences of each player's grid (the sentences must fill it first). */
+export const rangeJokers = (def: Pick<BingoDef, "jokers">) =>
+  jokersOn(def) && def.jokers!.min !== undefined && def.jokers!.max !== undefined;
+/** Jokers fill exactly the cells the sentences don't (the default). */
+export const autoJokers = (def: Pick<BingoDef, "jokers">) => jokersOn(def) && !rangeJokers(def);
+export const countMode = (def: Pick<BingoDef, "mode">) => def.mode === "count";
+
+/** Cells a category asks for in "count" mode: its count, at most its sentences. */
+export function wantedCells(def: BingoDef, available: number[]): number[] {
+  return def.categories.map((c, i) => {
+    if (!isActive(c)) return 0;
+    const n = c.count ?? available[i];
+    return Math.max(0, Math.min(Number.isFinite(n) ? Math.floor(n) : available[i], available[i]));
+  });
+}
+
+/**
+ * Sentence cells per category. With auto jokers, a category never gets more cells than it
+ * has sentences: what's left becomes jokers.
+ */
+export function layout(def: BingoDef, available = def.categories.map((c) => parseItems(c.items).length)): number[] {
+  const total = playableCells(def);
+  if (countMode(def)) {
+    const want = wantedCells(def, available);
+    const sum = want.reduce((a, b) => a + b, 0);
+    if (sum <= total) return want;
+    // more cells asked for than the grid has: scale the categories down proportionally
+    return allocate(want.map((w) => (w * 100) / sum), total);
+  }
+  const counts = allocate(effectivePercents(def), total);
+  return autoJokers(def) ? counts.map((n, i) => Math.min(n, available[i])) : counts;
 }
 
 export interface Item {
@@ -107,24 +146,56 @@ export function validate(def: BingoDef): Validation {
   const total = playableCells(def);
   const percents = effectivePercents(def);
   const available = def.categories.map((c) => parseItems(c.items).length);
+  const count = countMode(def);
+  const range = rangeJokers(def);
+  const anyActive = def.categories.some(isActive);
 
   if (!def.title.trim()) errors.push(L().validate.title);
   if (def.size < MIN_SIZE || def.size > MAX_SIZE) errors.push(L().validate.size(MIN_SIZE, MAX_SIZE));
   if (def.categories.length === 0) errors.push(L().validate.addCategory);
-  else if (!def.categories.some(isActive)) errors.push(L().validate.turnOnCategory);
-  if (percents.some((p) => p < 0)) errors.push(L().validate.negative);
+  else if (!anyActive) errors.push(L().validate.turnOnCategory);
 
-  const sum = percents.reduce((a, b) => a + b, 0);
-  if (Math.abs(sum - 100) > 1e-9) errors.push(L().validate.total(round(sum)));
+  if (!count) {
+    if (percents.some((p) => p < 0)) errors.push(L().validate.negative);
+    const sum = percents.reduce((a, b) => a + b, 0);
+    if (Math.abs(sum - 100) > 1e-9) errors.push(L().validate.total(round(sum)));
+  }
 
-  const counts = allocate(percents, total);
-  def.categories.forEach((c, i) => {
-    if (!isActive(c)) return;
-    const label = c.name.trim() || L().grid.category(i + 1);
-    if (counts[i] > available[i]) {
-      errors.push(L().validate.short(label, counts[i], available[i]));
+  const counts = layout(def, available);
+  // (with too many cells asked for, layout scales the categories down to fit)
+  const missing = total - counts.reduce((a, b) => a + b, 0);
+  const label = (i: number) => def.categories[i].name.trim() || L().grid.category(i + 1);
+
+  if (autoJokers(def)) {
+    // jokers fill whatever the sentences don't, but there must be some sentences
+    if (anyActive && missing === total) errors.push(L().validate.needSentence);
+  } else {
+    // strict (jokers off), and random jokers, which replace sentences of a full grid
+    const before = errors.length;
+    def.categories.forEach((c, i) => {
+      if (!isActive(c)) return;
+      const asked = count ? c.count : counts[i];
+      if (asked !== undefined && asked > available[i]) errors.push(L().validate.short(label(i), asked, available[i]));
+    });
+    if (count && anyActive) {
+      const given = wantedCells(def, available).reduce((a, b) => a + b, 0);
+      // random jokers only need enough sentences: extra ones are scaled down like with auto jokers
+      if (range ? given < total : given !== total) {
+        errors.push(range ? L().validate.rangeNeedsFull(given, total) : L().validate.countsTotal(given, total));
+      }
+    } else if (range && errors.length > before) {
+      errors.push(L().validate.rangeHint);
     }
-  });
+  }
+
+  let jokers = { min: 0, max: 0 };
+  if (autoJokers(def)) jokers = { min: missing, max: missing };
+  if (range) {
+    const { min, max } = def.jokers as { min: number; max: number };
+    const ok = (x: number) => Number.isInteger(x) && x >= 0 && x <= total;
+    if (!ok(min) || !ok(max) || min > max) errors.push(L().validate.jokerRange(total));
+    jokers = { min, max };
+  }
 
   const r = def.random;
   if (r?.on) {
@@ -135,7 +206,7 @@ export function validate(def: BingoDef): Validation {
     }
   }
 
-  return { ok: errors.length === 0, errors, counts, available };
+  return { ok: errors.length === 0, errors, counts, available, missing, jokers };
 }
 
 /** Largest-remainder rounding of `values` to integers summing to `sum`. */
@@ -212,13 +283,22 @@ export function generate(def: BingoDef, seed: number): Cell[] {
     const pool = shuffle(parseItems(c.items), rand);
     for (let k = 0; k < v.counts[ci]; k++) cells.push({ text: pool[k].text, category: ci, target: pool[k].count });
   });
+  // auto jokers take the cells no sentence fills (0 otherwise)
+  for (let k = 0; k < v.missing; k++) cells.push(specialCell("joker"));
   shuffle(cells, rand);
+
+  // random jokers: each player gets min–max of their sentences swapped for jokers
+  if (rangeJokers(def)) {
+    const n = v.jokers.min + Math.floor(rand() * (v.jokers.max - v.jokers.min + 1));
+    const spots = shuffle(cells.map((c, i) => (isSentence(c) ? i : -1)).filter((i) => i >= 0), rand);
+    for (const i of spots.slice(0, n)) cells[i] = specialCell("joker");
+  }
 
   // Random counters are drawn after the layout, so turning them on doesn't change which sentences you get.
   const r = def.random;
   if (r?.on && r.percent > 0) {
     const eligible = shuffle(
-      cells.map((c, i) => (c.target === 1 ? i : -1)).filter((i) => i >= 0),
+      cells.map((c, i) => (c.target === 1 && isSentence(c) ? i : -1)).filter((i) => i >= 0),
       rand,
     );
     const n = Math.round((r.percent / 100) * eligible.length);
@@ -227,7 +307,7 @@ export function generate(def: BingoDef, seed: number): Cell[] {
 
   if (hasFreeCell(def)) {
     const centre = Math.floor((def.size * def.size) / 2);
-    cells.splice(centre, 0, { text: null, category: -1, target: 1 });
+    cells.splice(centre, 0, specialCell("free"));
   }
   return cells;
 }
@@ -242,6 +322,10 @@ export function lines(size: number): number[][] {
   return out;
 }
 
-export function completedLines(size: number, crossed: boolean[]): number[][] {
-  return lines(size).filter((line) => line.every((i) => crossed[i]));
+/**
+ * Lines whose cells are all crossed. With `cells`, a line made only of special cells (the
+ * centre, jokers) doesn't count: a bingo needs at least one sentence crossed by the player.
+ */
+export function completedLines(size: number, crossed: boolean[], cells?: Cell[]): number[][] {
+  return lines(size).filter((line) => line.every((i) => crossed[i]) && (!cells || line.some((i) => isSentence(cells[i]))));
 }
