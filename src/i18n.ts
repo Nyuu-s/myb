@@ -199,6 +199,10 @@ const en = {
     status: (online: number, total: number) => `${online} online · ${total} ${s(total, "player", "players")}`,
     bar: (online: number, lead: string) => `Players · ${online} online${lead ? ` · ${lead}` : ""}`,
     lead: (name: string, what: string) => `${name}: ${what}`,
+    points: (n: number) => `${n.toLocaleString("en")} pts`,
+    leader: "Most points",
+    scoreDetail: (cells: number, lines: number, full: number) =>
+      `Cells ${cells} · Lines ${lines}` + (full ? ` · Full card ${full}` : ""),
     notStartedYet: (name: string) => `${name} hasn't started yet.`,
     cardOf: (name: string) => `${name}'s card`,
     filledCard: (name: string) => `${name} filled the whole card!`,
@@ -412,6 +416,10 @@ const fr: Messages = {
     status: (online, total) => `${online} en ligne · ${total} ${s(total, "joueur", "joueurs")}`,
     bar: (online, lead) => `Joueurs · ${online} en ligne${lead ? ` · ${lead}` : ""}`,
     lead: (name, what) => `${name}${nbsp}: ${what}`,
+    points: (n) => `${n.toLocaleString("fr").replace(/\s/g, nbsp)}${nbsp}pts`,
+    leader: "Le plus de points",
+    scoreDetail: (cells, lines, full) =>
+      `Cases ${cells} · Lignes ${lines}` + (full ? ` · Carton plein ${full}` : ""),
     notStartedYet: (name) => `${name} n'a pas encore commencé.`,
     cardOf: (name) => `Carte de ${name}`,
     filledCard: (name) => `${name} a rempli toute sa carte${nbsp}!`,

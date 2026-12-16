@@ -320,7 +320,7 @@ button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; border
 .player {
   width: 100%;
   display: grid;
-  grid-template-columns: auto minmax(5rem, 1fr) minmax(4rem, 2fr) auto;
+  grid-template-columns: auto minmax(5rem, 1fr) minmax(3rem, 2fr) auto auto;
   align-items: center;
   gap: .6rem;
   text-align: left;
@@ -330,6 +330,13 @@ button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; border
 .player.won .pstate { color: var(--accent); font-weight: 700; }
 .pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pstate { font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ppts { font-size: .85rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 4.2rem; text-align: right; }
+/* leader's trophy, gently glowing */
+.trophy { width: 1.15em; height: 1.15em; vertical-align: -.2em; margin-right: .3rem; color: #f5b301; filter: drop-shadow(0 0 4px rgba(255, 200, 40, .9)); animation: trophy-glow 1.6s ease-in-out infinite alternate; }
+@keyframes trophy-glow {
+  from { filter: drop-shadow(0 0 1px rgba(245, 179, 1, .6)); }
+  to { filter: drop-shadow(0 0 6px rgba(255, 200, 40, 1)); }
+}
 .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--line); }
 .dot.on { background: var(--ok); }
 .bar { height: .45rem; border-radius: 999px; background: var(--line); overflow: hidden; }

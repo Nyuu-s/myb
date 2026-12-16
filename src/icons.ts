@@ -73,3 +73,31 @@ export const jesterHatIcon = (): SVGSVGElement => {
   for (const [cx, cy] of [[4, 35], [60, 35], [32, 6]]) add("circle", { cx, cy, r: 4.5 });
   return svg;
 };
+
+/** Gold trophy (room leader). Filled, with its own colour. */
+export const trophyIcon = (label: string): SVGSVGElement => {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "trophy");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", label);
+  const title = document.createElementNS(NS, "title");
+  title.textContent = label;
+  svg.append(title);
+  const add = (d: string, filled: boolean) => {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    p.setAttribute("fill", filled ? "currentColor" : "none");
+    p.setAttribute("stroke", "currentColor");
+    p.setAttribute("stroke-width", filled ? "1" : "2");
+    p.setAttribute("stroke-linecap", "round");
+    p.setAttribute("stroke-linejoin", "round");
+    svg.append(p);
+  };
+  add("M7 5H4.5v1.5A3.5 3.5 0 0 0 8 10", false);
+  add("M17 5h2.5v1.5A3.5 3.5 0 0 1 16 10", false);
+  add("M7 3h10v5.5a5 5 0 0 1-10 0z", true);
+  add("M10.8 13.5h2.4v4h-2.4z", true);
+  add("M7.5 17.5h9a1 1 0 0 1 1 1v2.5h-11v-2.5a1 1 0 0 1 1-1z", true);
+  return svg;
+};

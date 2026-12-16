@@ -6,8 +6,9 @@ import { applyAccent, copyText, flash, h } from "./dom.ts";
 import { applyFont } from "./fonts.ts";
 import { completedLines, generate } from "./generate.ts";
 import { isSentence } from "./cellkinds.ts";
+import { score } from "./score.ts";
 import { renderGrid, showWinLines } from "./grid.ts";
-import { chevronIcon, closeIcon } from "./icons.ts";
+import { chevronIcon, closeIcon, trophyIcon } from "./icons.ts";
 import { loadPlayState, mountGame, showError } from "./play.ts";
 import { decorateTitle, startAmbient, stopAmbient } from "./themes.ts";
 import { hostKey, load, remove, save } from "./storage.ts";
@@ -243,12 +244,14 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
   const progress = (p: RemotePlayer) => {
     if (p.seed === null || !p.hits) return null;
     const cells = cellsFor(p.seed);
-    const crossed = cells.map((c, i) => (p.hits![i] ?? 0) >= c.target);
+    const sc = score(def.size, cells, p.hits);
+    const crossed = sc.crossed;
     const playable = cells.filter(isSentence).length;
     const done = cells.filter((c, i) => isSentence(c) && crossed[i]).length;
-    const lines = completedLines(def.size, crossed, cells).length;
-    return { cells, crossed, done, playable, lines, full: crossed.every(Boolean) };
+    return { cells, crossed, done, playable, lines: sc.lineCount, full: crossed.every(Boolean), score: sc };
   };
+
+  const pts = (pr: ReturnType<typeof progress>) => pr?.score.total ?? 0;
 
   const toast = (text: string) => {
     const t = h("div", { class: "toast" }, text);
@@ -260,7 +263,9 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
   const renderList = () => {
     const rows = [...players.values()]
       .map((p) => ({ p, pr: progress(p) }))
-      .sort((a, b) => (b.pr?.lines ?? 0) - (a.pr?.lines ?? 0) || (b.pr?.done ?? 0) - (a.pr?.done ?? 0) || a.p.name.localeCompare(b.p.name));
+      .sort((a, b) => pts(b.pr) - pts(a.pr) || a.p.name.localeCompare(b.p.name));
+    // the trophy goes to whoever has the most points (all of them if tied), once someone scored
+    const top = rows.length ? pts(rows[0].pr) : 0;
     const online = rows.filter((r) => r.p.online || r.p.id === identity.playerId).length;
     list.replaceChildren(
       ...rows.map(({ p, pr }) => {
@@ -300,9 +305,20 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
               },
             },
             h("span", { class: "dot" + (p.online || isMe ? " on" : ""), title: p.online || isMe ? L().room.online : L().room.offline }),
-            h("span", { class: "pname" }, p.name, isMe ? h("span", { class: "muted" }, L().room.you) : null),
+            h(
+              "span",
+              { class: "pname" },
+              top > 0 && pts(pr) === top ? trophyIcon(L().room.leader) : null,
+              p.name,
+              isMe ? h("span", { class: "muted" }, L().room.you) : null,
+            ),
             h("span", { class: "bar" }, h("span", { style: `width:${pr ? Math.round((pr.done / pr.playable) * 100) : 0}%` })),
             h("span", { class: "pstate" }, state),
+            h(
+              "span",
+              { class: "ppts", title: pr ? L().room.scoreDetail(pr.score.cells, pr.score.lines, pr.score.full) : undefined },
+              L().room.points(pts(pr)),
+            ),
           ),
           kick,
         );
@@ -310,7 +326,7 @@ function startGame(app: HTMLElement, id: string, def: BingoDef, initial: RemoteP
     );
     status.textContent = L().room.status(online, players.size);
     const leader = rows[0];
-    const lead = leader?.pr?.full ? L().room.lead(leader.p.name, L().room.fullCard) : leader?.pr?.lines ? L().room.lead(leader.p.name, L().room.bingo(1)) : "";
+    const lead = top > 0 ? L().room.lead(leader.p.name, L().room.points(top)) : "";
     barText.textContent = L().room.bar(online, lead);
   };
 
