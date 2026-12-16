@@ -32,6 +32,7 @@ export function parseBingo(text: string): BingoDef {
       percent: Math.max(0, num(cat.percent, 0)),
       items: (cat.items as unknown[]).filter((s): s is string => typeof s === "string"),
       ...(typeof cat.count === "number" && Number.isFinite(cat.count) ? { count: Math.max(0, Math.round(cat.count)) } : {}),
+      ...(isHexColor(cat.color) ? { color: cat.color.toLowerCase() } : {}),
       ...(cat.active === false ? { active: false } : {}),
     };
   });

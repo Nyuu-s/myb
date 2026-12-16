@@ -173,7 +173,7 @@ test("rejects invalid input", async () => {
 test("rooms keep cell counts and jokers", async () => {
   const jdef = {
     v: 1, title: "Jokers", size: 3, free: true, mode: "count", jokers: { on: true, min: 1, max: 3 },
-    categories: [{ name: "A", percent: 0, count: 8, items: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }],
+    categories: [{ name: "A", percent: 0, count: 8, color: "#123456", items: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }],
   };
   // own address, so these two rooms don't count against the other tests' creation limit
   const post = (body: unknown) =>
@@ -185,6 +185,7 @@ test("rooms keep cell counts and jokers", async () => {
   assert.equal(got.def.mode, "count");
   assert.equal(got.def.categories[0].count, 8);
   assert.deepEqual(got.def.jokers, { on: true, min: 1, max: 3 });
+  assert.equal(got.def.categories[0].color, "#123456");
   // random jokers replace sentences: 4 sentences for an 8-cell grid is refused
   const strict = await post({ def: { ...jdef, categories: [{ ...jdef.categories[0], count: 4 }] } });
   assert.equal(strict.status, 400);

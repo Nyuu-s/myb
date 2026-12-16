@@ -21,7 +21,7 @@ export function renderGrid(
       {
         type: "button",
         class: "cell" + (kind ? ` special kind-${cell.kind} look-${kind.look}` : ""),
-        style: kind ? undefined : `--cat:${categoryColor(cell.category)}`,
+        style: kind ? undefined : `--cat:${categoryColor(cell.category, def.categories[cell.category])}`,
         title: kind ? kind.title() : def.categories[cell.category]?.name || undefined,
         disabled: !onToggle || isPreCrossed(cell),
         "aria-pressed": "false",
@@ -80,7 +80,7 @@ export function renderLegend(def: BingoDef): HTMLElement {
     "ul",
     { class: "legend" },
     ...def.categories.map((c, i) =>
-      isActive(c) ? h("li", { style: `--cat:${categoryColor(i)}` }, c.name.trim() || L().grid.category(i + 1)) : null,
+      isActive(c) ? h("li", { style: `--cat:${categoryColor(i, c)}` }, c.name.trim() || L().grid.category(i + 1)) : null,
     ),
   );
 }

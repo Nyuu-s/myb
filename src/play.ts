@@ -79,7 +79,7 @@ export function mountGame(app: HTMLElement, def: BingoDef, opts: GameOptions): v
 
   const confettiColors = () => [
     getComputedStyle(app).getPropertyValue("--accent").trim(),
-    ...def.categories.map((_, i) => categoryColor(i)),
+    ...def.categories.map((c, i) => categoryColor(i, c)),
     "#ffffff",
     "#fcc419",
   ];

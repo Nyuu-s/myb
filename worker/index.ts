@@ -285,6 +285,7 @@ async function createBingo(request: Request, env: Env): Promise<Response> {
       name: c.name.trim(),
       percent: c.percent,
       ...(c.count !== undefined ? { count: c.count } : {}),
+      ...(c.color ? { color: c.color } : {}),
       items: cleanItems(c.items),
     }));
   def.title = def.title.trim();

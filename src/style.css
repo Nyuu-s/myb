@@ -250,6 +250,12 @@ code { font-family: inherit; font-weight: 700; background: var(--line); padding:
 .ed-sec.ed-first > h2:first-child { margin-top: .5rem; }
 .ed-sec + .status { border-top: 2px solid var(--line); margin-top: 1.75rem; padding-top: .9rem; }
 
+/* category colour swatch (native colour picker, shown as a round dot) */
+.cat-color { inline-size: 1.9rem; block-size: 1.9rem; flex: none; padding: 0; border: 2px solid var(--line); border-radius: 50%; background: none; cursor: pointer; overflow: hidden; }
+.cat-color::-webkit-color-swatch-wrapper { padding: 0; }
+.cat-color::-webkit-color-swatch { border: none; border-radius: 50%; }
+.cat-color::-moz-color-swatch { border: none; border-radius: 50%; }
+
 /* categories heading with the "Share by: Cells | %" switch */
 .cat-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin: 1.5rem 0 .5rem; }
 .cat-head h2 { margin: 0; }

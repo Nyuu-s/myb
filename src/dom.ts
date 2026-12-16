@@ -22,6 +22,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 export const DEFAULT_ACCENT = "#d6336c";
 
 import { isHexColor } from "./color.ts";
+import type { Category } from "./types.ts";
 export { isHexColor };
 
 /** Set (or clear, to fall back to the theme pink) the accent colour on an element. */
@@ -38,10 +39,23 @@ export function applyAccent(el: HTMLElement, color: string | undefined): void {
   el.style.setProperty("--on-accent", lum > 0.4 ? "#1d1b18" : "#fff"); // readable text on accent buttons
 }
 
-/** Distinct, readable colour per category index. */
-export function categoryColor(i: number): string {
-  const hue = (i * 137.508 + 200) % 360; // golden-angle spacing
-  return `hsl(${hue.toFixed(0)} 65% 50%)`;
+/** Default colour of the i-th category: distinct, readable hues (golden-angle spacing), as #rrggbb. */
+export function defaultCategoryColor(i: number): string {
+  const h = (Math.round((i * 137.508 + 200) % 360)) / 360;
+  const [s, l] = [0.65, 0.5];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const ch = (t: number) => {
+    t = (t + 1) % 1;
+    const v = t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+    return Math.round(v * 255).toString(16).padStart(2, "0");
+  };
+  return `#${ch(h + 1 / 3)}${ch(h)}${ch(h - 1 / 3)}`;
+}
+
+/** Colour of a category: the one picked in the editor, or the default for its position. */
+export function categoryColor(i: number, cat?: Category): string {
+  return cat?.color && isHexColor(cat.color) ? cat.color : defaultCategoryColor(i);
 }
 
 export async function copyText(text: string): Promise<boolean> {

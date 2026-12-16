@@ -258,6 +258,7 @@ export function renderEditor(app: HTMLElement): void {
           name: c.name.trim(),
           percent: c.percent,
           ...(countMode(def) && c.count !== undefined ? { count: c.count } : {}),
+          ...(c.color ? { color: c.color } : {}),
           items: cleanItems(c.items),
         })),
       mode: countMode(def) ? "count" : undefined,
@@ -327,7 +328,7 @@ export function renderEditor(app: HTMLElement): void {
     const on = isActive(c);
     return h(
       "fieldset",
-      { class: "category" + (on ? "" : " off"), style: `--cat:${categoryColor(i)}` },
+      { class: "category" + (on ? "" : " off"), style: `--cat:${categoryColor(i, c)}` },
       h(
         "div",
         { class: "row" },
@@ -342,6 +343,19 @@ export function renderEditor(app: HTMLElement): void {
             c.active = !on;
             save(DRAFT_KEY, def);
             draw();
+          },
+        }),
+        h("input", {
+          type: "color",
+          class: "cat-color",
+          value: categoryColor(i, c),
+          title: L().editor.categoryColor,
+          "aria-label": L().editor.categoryColor,
+          oninput: (e: Event) => {
+            const input = e.target as HTMLInputElement;
+            c.color = input.value;
+            input.closest<HTMLElement>(".category")?.style.setProperty("--cat", c.color);
+            commit();
           },
         }),
         h("input", {

@@ -6,6 +6,8 @@ export interface Category {
   percent: number;
   /** Cells for this category (used when the mode is "count"). Missing = all its sentences. */
   count?: number;
+  /** Colour as #rrggbb. Missing = the default colour for its position. */
+  color?: string;
   /** One sentence per entry. */
   items: string[];
   /** Inactive categories are kept in the editor but ignored everywhere else. Missing = active. */
