@@ -191,6 +191,55 @@ test("rooms keep cell counts and jokers", async () => {
   assert.equal(strict.status, 400);
 });
 
+test("per-player categories: join links and host changes", async () => {
+  const call = (method: string, path: string, body?: unknown) =>
+    fetch(base + path, {
+      method,
+      headers: { "content-type": "application/json", cookie: `myb_invite=${INVITE}`, "cf-connecting-ip": "203.0.113.41" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const cdef = {
+    v: 1, title: "Cats", size: 3, free: true, mode: "count",
+    categories: [
+      { name: "A", percent: 0, items: ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"] },
+      { name: "B", percent: 0, items: ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"] },
+    ],
+  };
+  // strict and both categories → 16 sentences for 8 cells is refused; jokers on (auto) scales it
+  const created = await call("POST", "/api/bingos", { def: { ...cdef, jokers: { on: true } } });
+  assert.equal(created.status, 201);
+  const { id, hostToken } = await created.json();
+
+  const alice = await (await call("POST", `/api/bingos/${id}/players`, { name: "Alice", cats: [1] })).json();
+  const bob = await (await call("POST", `/api/bingos/${id}/players`, { name: "Bob" })).json();
+  let players = (await (await call("GET", `/api/bingos/${id}`)).json()).players;
+  assert.deepEqual(players.find((p: any) => p.id === alice.playerId).cats, [1]);
+  assert.equal(players.find((p: any) => p.id === bob.playerId).cats, null);
+  assert.equal((await call("POST", `/api/bingos/${id}/players`, { name: "Eve", cats: "0" })).status, 400);
+
+  // Bob plays a bit, then the host gives him category A: his taps are cleared
+  await call("PUT", `/api/bingos/${id}/players/${bob.playerId}`, { token: bob.token, seed: 7, hits: [1, 0, 0, 0, 1, 0, 0, 0, 0] });
+  assert.equal((await call("PATCH", `/api/bingos/${id}/players/${bob.playerId}`, { hostToken: "nope", cats: [0] })).status, 403);
+  assert.equal((await call("PATCH", `/api/bingos/${id}/players/${bob.playerId}`, { token: bob.token, cats: [0] })).status, 403);
+  const events = await listen(`/api/bingos/${id}/events`, 600, async () => {
+    assert.equal((await call("PATCH", `/api/bingos/${id}/players/${bob.playerId}`, { hostToken, cats: [0] })).status, 204);
+  });
+  const update = events.find((e) => e.type === "player" && e.player.id === bob.playerId);
+  assert.deepEqual(update.player.cats, [0]);
+  assert.equal(update.player.hits, null);
+  assert.equal(update.player.seed, 7);
+  // the host gives Bob a random jokers range; bad jokers are refused
+  assert.equal((await call("PATCH", `/api/bingos/${id}/players/${bob.playerId}`, { hostToken, cats: [0], jokers: { on: true, min: 1, max: 2 } })).status, 204);
+  players = (await (await call("GET", `/api/bingos/${id}`)).json()).players;
+  assert.deepEqual(players.find((p: any) => p.id === bob.playerId).jokers, { on: true, min: 1, max: 2 });
+  assert.equal((await call("PATCH", `/api/bingos/${id}/players/${bob.playerId}`, { hostToken, jokers: { on: "yes" } })).status, 400);
+  // back to all categories
+  assert.equal((await call("PATCH", `/api/bingos/${id}/players/${bob.playerId}`, { hostToken, cats: null })).status, 204);
+  players = (await (await call("GET", `/api/bingos/${id}`)).json()).players;
+  assert.equal(players.find((p: any) => p.id === bob.playerId).cats, null);
+  assert.equal(players.find((p: any) => p.id === bob.playerId).jokers, null);
+});
+
 test("leaving, removing players and ending the room", async () => {
   const { id, hostToken } = await (await api("POST", "/api/bingos", { def })).json();
   const join = async (name: string) => (await api("POST", `/api/bingos/${id}/players`, { name })).json();

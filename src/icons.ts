@@ -101,3 +101,6 @@ export const trophyIcon = (label: string): SVGSVGElement => {
   add("M7.5 17.5h9a1 1 0 0 1 1 1v2.5h-11v-2.5a1 1 0 0 1 1-1z", true);
   return svg;
 };
+
+/** Stacked layers: "categories". */
+export const layersIcon = (): SVGSVGElement => icon(["M12 3 3 8l9 5 9-5-9-5z", "M3 13l9 5 9-5", "M3 17.5l9 5 9-5"]);

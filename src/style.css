@@ -328,15 +328,68 @@ button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; border
 }
 .player.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .player.won .pstate { color: var(--accent); font-weight: 700; }
-.pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pname { display: flex; align-items: center; gap: .3rem; min-width: 0; white-space: nowrap; }
+.pname-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .pstate { font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ppts { font-size: .85rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 4.2rem; text-align: right; }
-/* leader's trophy, gently glowing */
-.trophy { width: 1.15em; height: 1.15em; vertical-align: -.2em; margin-right: .3rem; color: #f5b301; filter: drop-shadow(0 0 4px rgba(255, 200, 40, .9)); animation: trophy-glow 1.6s ease-in-out infinite alternate; }
-@keyframes trophy-glow {
-  from { filter: drop-shadow(0 0 1px rgba(245, 179, 1, .6)); }
-  to { filter: drop-shadow(0 0 6px rgba(255, 200, 40, 1)); }
+/* per-player categories (host) */
+.cat-dot { display: inline-block; width: .65em; height: .65em; border-radius: 50%; background: var(--cat); flex: none; }
+.pcats { display: inline-flex; gap: .2rem; margin-left: .4rem; vertical-align: middle; }
+.cats-btn.active { border-color: var(--accent); color: var(--accent); }
+.cats-edit, .cats-link { padding: .6rem .75rem; border: 1px dashed var(--line); border-radius: 10px; }
+.cats-link:empty { display: none; }
+.cats-edit p { margin: 0 0 .4rem; }
+.cats-boxes { display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+.cats-boxes .check { display: inline-flex; align-items: center; gap: .35rem; }
+.cats-picker .row { margin-top: .5rem; gap: .5rem; }
+.cats-picker .errors:empty { display: none; }
+.jk-modes { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin-top: .5rem; }
+.jk-modes .check { display: inline-flex; align-items: center; gap: .35rem; }
+.jk-modes input[type="number"] { width: 3.6rem; }
+.pjk { margin-left: .35rem; padding: 0 .35rem; border: 1px solid var(--line); border-radius: 999px; font-size: .72rem; color: var(--muted, inherit); }
+
+/* leader's trophy: tilts left and right, black and white rays turning behind it */
+.trophy-wrap { position: relative; display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; flex: none; margin-right: .15rem; }
+.trophy-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -.42em;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#fff 0deg 10deg, #111 10deg 20deg);
+  -webkit-mask: radial-gradient(circle, #000 20%, transparent 68%);
+  mask: radial-gradient(circle, #000 20%, transparent 68%);
+  animation: trophy-rays 7s linear infinite;
+  pointer-events: none;
 }
+.trophy {
+  position: relative;
+  width: 1.15em;
+  height: 1.15em;
+  color: #f5b301;
+  filter: drop-shadow(0 0 2px rgba(255, 190, 20, .9));
+  transform-origin: 50% 85%;
+  animation: trophy-tilt 2.6s ease-in-out infinite alternate;
+}
+@keyframes trophy-tilt { from { transform: rotate(-13deg); } to { transform: rotate(13deg); } }
+@keyframes trophy-rays { to { transform: rotate(360deg); } }
+
+/* +N / −N floating over the card after a tap (rooms); moved by floatPoints() in room.ts */
+.float-pts {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  font-weight: 800;
+  font-size: 1.25rem;
+  color: #2f9e44;
+  text-shadow: 0 1px 0 var(--panel), 0 0 6px var(--panel);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+}
+.float-pts.minus { color: var(--bad, #c92a2a); }
+.float-pts.big { font-size: 1.8rem; }
+@media (prefers-color-scheme: dark) { .float-pts { color: #69db7c; } }
+
 .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--line); }
 .dot.on { background: var(--ok); }
 .bar { height: .45rem; border-radius: 999px; background: var(--line); overflow: hidden; }
@@ -373,6 +426,10 @@ button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; border
   .main-settings select, .main-settings input[type="text"] { width: 100%; min-width: 0; }
   .main-settings .check { padding-bottom: .65rem; }
   .main-settings .accent-pick input[type="color"] { flex: 1; width: auto; }
+  /* player rows: progress bar shrinks first so points and the host's buttons fit */
+  .player { grid-template-columns: auto minmax(4rem, 1fr) minmax(1.5rem, 1fr) auto auto; gap: .4rem; padding-inline: .5rem; }
+  .ppts { min-width: 0; }
+  .player-row { gap: .25rem; }
 }
 
 .room-toggle { display: none; }

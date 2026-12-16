@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
-import type { BingoDef } from "../src/types.ts";
+import type { BingoDef, Jokers } from "../src/types.ts";
 import type { Env } from "./index.ts";
+import { type PlayerSetup, cleanSetup, setupProblem } from "../src/playercats.ts";
 
 // One Durable Object per room, with its own SQLite database.
 // Live updates go over WebSockets using the Hibernation API: idle connections
@@ -19,6 +20,10 @@ interface PlayerRow {
   name: string;
   seed: number | null;
   hits: string | null;
+  /** JSON list of category indices this player gets; null = all. */
+  cats: string | null;
+  /** JSON jokers setting for this player; null = the room's. */
+  jokers: string | null;
   updated: number;
   [key: string]: SqlStorageValue;
 }
@@ -88,6 +93,9 @@ export class Room extends DurableObject<Env> {
       );
     `);
     this.ensureRid();
+    const cols = this.sql.exec<{ name: string }>("PRAGMA table_info(players)").toArray();
+    if (!cols.some((c) => c.name === "cats")) this.sql.exec("ALTER TABLE players ADD COLUMN cats TEXT");
+    if (!cols.some((c) => c.name === "jokers")) this.sql.exec("ALTER TABLE players ADD COLUMN jokers TEXT");
   }
 
   private get ttlMs(): number {
@@ -199,6 +207,15 @@ export class Room extends DurableObject<Env> {
 
   // ---------- players ----------
 
+  /** A player's categories and jokers from a request (null = the room's). Refused if they can't make a grid. */
+  private checkSetup(def: BingoDef, body: Record<string, unknown>): PlayerSetup {
+    const setup = cleanSetup(def, body.cats, body.jokers);
+    if (!setup) throw new HttpError(400, "Bad categories or jokers");
+    const problem = setupProblem(def, setup);
+    if (problem) throw new HttpError(400, problem);
+    return setup;
+  }
+
   private online(): Set<string> {
     const ids = new Set<string>();
     for (const ws of this.ctx.getWebSockets()) {
@@ -214,6 +231,8 @@ export class Room extends DurableObject<Env> {
       name: p.name,
       seed: p.seed,
       hits: p.hits ? (JSON.parse(p.hits) as number[]) : null,
+      cats: p.cats ? (JSON.parse(p.cats) as number[]) : null,
+      jokers: p.jokers ? (JSON.parse(p.jokers) as Jokers) : null,
       online: online.has(p.id),
       updated: p.updated,
     };
@@ -294,9 +313,13 @@ export class Room extends DurableObject<Env> {
       if (!name) throw new HttpError(400, "Pick a name");
       const n = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM players").one().n;
       if (n >= MAX_PLAYERS) throw new HttpError(409, "This room is full");
+      const { cats, jokers } = this.checkSetup(b.def, body);
       const playerId = randomId(10);
       const token = randomToken();
-      this.sql.exec("INSERT INTO players (id, token, name, updated) VALUES (?, ?, ?, ?)", playerId, token, name, Date.now());
+      this.sql.exec(
+        "INSERT INTO players (id, token, name, cats, jokers, updated) VALUES (?, ?, ?, ?, ?, ?)",
+        playerId, token, name, cats ? JSON.stringify(cats) : null, jokers ? JSON.stringify(jokers) : null, Date.now(),
+      );
       await this.touch(true);
       this.broadcast({ type: "player", player: this.publicPlayer(this.player(playerId)!) });
       return json(201, { playerId, token, name });
@@ -318,6 +341,23 @@ export class Room extends DurableObject<Env> {
       this.sql.exec("UPDATE players SET seed = ?, hits = ?, updated = ? WHERE id = ?", seed, JSON.stringify(hits), now, pid);
       await this.touch();
       this.broadcast({ type: "player", player: this.publicPlayer({ ...row, seed, hits: JSON.stringify(hits), updated: now }) });
+      return json(204);
+    }
+
+    // PATCH /api/bingos/:id/players/:pid  { hostToken, cats, jokers }  -> host picks this player's
+    // categories and jokers (their card changes, so their taps are cleared)
+    if (sub === "players" && pid && method === "PATCH") {
+      const row = this.player(pid);
+      if (!row) throw new HttpError(404, "No such player");
+      const body = await this.body(request);
+      if (!sameToken(body.hostToken, b.host)) throw new HttpError(403, "Only the host can change categories");
+      const { cats, jokers } = this.checkSetup(b.def, body);
+      const catsText = cats ? JSON.stringify(cats) : null;
+      const jokersText = jokers ? JSON.stringify(jokers) : null;
+      const now = Date.now();
+      this.sql.exec("UPDATE players SET cats = ?, jokers = ?, hits = NULL, updated = ? WHERE id = ?", catsText, jokersText, now, pid);
+      await this.touch();
+      this.broadcast({ type: "player", player: this.publicPlayer({ ...row, cats: catsText, jokers: jokersText, hits: null, updated: now }) });
       return json(204);
     }
 

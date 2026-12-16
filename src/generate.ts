@@ -81,7 +81,7 @@ export function wantedCells(def: BingoDef, available: number[]): number[] {
 }
 
 /**
- * Sentence cells per category. With auto jokers, a category never gets more cells than it
+ * Sentence cells per category. With jokers on, a category never gets more cells than it
  * has sentences: what's left becomes jokers.
  */
 export function layout(def: BingoDef, available = def.categories.map((c) => parseItems(c.items).length)): number[] {
@@ -94,7 +94,7 @@ export function layout(def: BingoDef, available = def.categories.map((c) => pars
     return allocate(want.map((w) => (w * 100) / sum), total);
   }
   const counts = allocate(effectivePercents(def), total);
-  return autoJokers(def) ? counts.map((n, i) => Math.min(n, available[i])) : counts;
+  return jokersOn(def) ? counts.map((n, i) => Math.min(n, available[i])) : counts;
 }
 
 export interface Item {
@@ -169,9 +169,12 @@ export function validate(def: BingoDef): Validation {
   if (autoJokers(def)) {
     // jokers fill whatever the sentences don't, but there must be some sentences
     if (anyActive && missing === total) errors.push(L().validate.needSentence);
+  } else if (range) {
+    // random jokers: the cells the sentences don't fill are jokers too, so up to `min` may be missing
+    const min = def.jokers!.min!;
+    if (anyActive && Number.isInteger(min) && missing > min) errors.push(L().validate.rangeNeedsFull(total - missing, min, total));
   } else {
-    // strict (jokers off), and random jokers, which replace sentences of a full grid
-    const before = errors.length;
+    // strict (jokers off): the categories must fill the grid exactly
     def.categories.forEach((c, i) => {
       if (!isActive(c)) return;
       const asked = count ? c.count : counts[i];
@@ -179,12 +182,7 @@ export function validate(def: BingoDef): Validation {
     });
     if (count && anyActive) {
       const given = wantedCells(def, available).reduce((a, b) => a + b, 0);
-      // random jokers only need enough sentences: extra ones are scaled down like with auto jokers
-      if (range ? given < total : given !== total) {
-        errors.push(range ? L().validate.rangeNeedsFull(given, total) : L().validate.countsTotal(given, total));
-      }
-    } else if (range && errors.length > before) {
-      errors.push(L().validate.rangeHint);
+      if (given !== total) errors.push(L().validate.countsTotal(given, total));
     }
   }
 
@@ -283,15 +281,16 @@ export function generate(def: BingoDef, seed: number): Cell[] {
     const pool = shuffle(parseItems(c.items), rand);
     for (let k = 0; k < v.counts[ci]; k++) cells.push({ text: pool[k].text, category: ci, target: pool[k].count });
   });
-  // auto jokers take the cells no sentence fills (0 otherwise)
+  // jokers take the cells no sentence fills (0 when there are enough sentences)
   for (let k = 0; k < v.missing; k++) cells.push(specialCell("joker"));
   shuffle(cells, rand);
 
-  // random jokers: each player gets min–max of their sentences swapped for jokers
+  // random jokers: each player gets min–max jokers in all; those not already filling
+  // missing cells replace sentences
   if (rangeJokers(def)) {
     const n = v.jokers.min + Math.floor(rand() * (v.jokers.max - v.jokers.min + 1));
     const spots = shuffle(cells.map((c, i) => (isSentence(c) ? i : -1)).filter((i) => i >= 0), rand);
-    for (const i of spots.slice(0, n)) cells[i] = specialCell("joker");
+    for (const i of spots.slice(0, Math.max(0, n - v.missing))) cells[i] = specialCell("joker");
   }
 
   // Random counters are drawn after the layout, so turning them on doesn't change which sentences you get.

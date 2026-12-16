@@ -1,4 +1,5 @@
-import type { BingoDef } from "./types.ts";
+import type { BingoDef, Jokers } from "./types.ts";
+import { type PlayerSetup, ROOM_SETUP } from "./playercats.ts";
 
 // Client for the bingo server (server/index.ts). Everything is same-origin under /api.
 
@@ -7,6 +8,10 @@ export interface RemotePlayer {
   name: string;
   seed: number | null;
   hits: number[] | null;
+  /** Category indices this player gets; null = all. */
+  cats: number[] | null;
+  /** This player's jokers; null = the room's setting. */
+  jokers: Jokers | null;
   online: boolean;
   updated: number;
 }
@@ -54,8 +59,13 @@ export function fetchBingo(id: string) {
   return call<{ def: BingoDef; players: RemotePlayer[] }>("GET", `/api/bingos/${id}`);
 }
 
-export function join(id: string, name: string) {
-  return call<Identity>("POST", `/api/bingos/${id}/players`, { name });
+export function join(id: string, name: string, setup: PlayerSetup = ROOM_SETUP) {
+  return call<Identity>("POST", `/api/bingos/${id}/players`, { name, cats: setup.cats, jokers: setup.jokers });
+}
+
+/** Host only: choose a player's categories and jokers (null = the room's). Their card starts over. */
+export function setSetup(id: string, playerId: string, hostToken: string, setup: PlayerSetup) {
+  return call<void>("PATCH", `/api/bingos/${id}/players/${playerId}`, { hostToken, cats: setup.cats, jokers: setup.jokers });
 }
 
 export function pushState(id: string, me: Identity, seed: number, hits: number[]) {

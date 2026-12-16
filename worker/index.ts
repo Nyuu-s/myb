@@ -3,8 +3,9 @@
 //   POST   /api/bingos                    { def }               -> { id, hostToken }
 //   GET    /api/bingos/:id                                     -> { def, players }
 //   DELETE /api/bingos/:id                { hostToken }         -> 204  (end the room)
-//   POST   /api/bingos/:id/players        { name }              -> { playerId, token, name }
+//   POST   /api/bingos/:id/players        { name, cats?, jokers? } -> { playerId, token, name }
 //   PUT    /api/bingos/:id/players/:pid   { token, seed, hits } -> 204
+//   PATCH  /api/bingos/:id/players/:pid   { hostToken, cats, jokers } -> 204  (host: this player's setup)
 //   DELETE /api/bingos/:id/players/:pid   { token | hostToken } -> 204  (leave / remove)
 //   GET    /api/bingos/:id/events?player=:pid                   -> WebSocket (live updates)
 //   GET    /:id                                                -> the room page
@@ -343,7 +344,7 @@ export default {
     const m = path.match(/^\/api\/bingos\/([a-z0-9]{6,12})(\/(?:players|events).*)?$/);
     if (m) {
       const isJoin = request.method === "POST" && m[2]?.startsWith("/players");
-      const isWrite = request.method === "PUT" || request.method === "DELETE";
+      const isWrite = request.method === "PUT" || request.method === "PATCH" || request.method === "DELETE";
       if (isJoin && (await limited(env.JOIN_LIMIT, request))) return tooMany();
       if (isWrite && (await limited(env.WRITE_LIMIT, request))) return tooMany();
       if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY) return json(413, { error: "Too large" });

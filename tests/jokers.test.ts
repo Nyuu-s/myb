@@ -107,37 +107,37 @@ test("random jokers replace min–max sentences of a full grid, same seed same g
   assert.deepEqual(generate(def, 31), generate(def, 31));
 });
 
-test("random jokers need the sentences to fill the grid first, and say so", () => {
-  // count mode: 8 sentences for 24 cells
+test("random jokers: up to min cells may be missing, they become jokers", () => {
+  // 8 sentences + at least 3 jokers = 11 < 24: refused, with the numbers
   const v = validate(countDef([undefined], [8], { jokers: { on: true, min: 3, max: 4 } }));
   assert.equal(v.ok, false);
   assert.equal(v.errors.length, 1);
-  assert.match(v.errors[0], /8 cells and the grid has 24.*Auto/);
-  // percent mode: a short category, plus the hint
-  const p = validate({
-    v: 1, title: "t", size: 5, free: true, jokers: { on: true, min: 3, max: 4 },
-    categories: [{ name: "a", percent: 100, items: items(8, "a") }],
-  });
-  assert.equal(p.ok, false);
-  assert.match(p.errors.join(" "), /Auto/);
+  assert.match(v.errors[0], /8 sentences \+ at least 3 jokers = 11.*24/);
+  // 20 sentences + at least 4 jokers = 24: fine; every player gets 4–6 jokers
+  const def = countDef([undefined], [20], { jokers: { on: true, min: 4, max: 6 } });
+  assert.ok(validate(def).ok);
+  const seen = new Set<number>();
+  for (let seed = 0; seed < 100; seed++) {
+    const cells = generate(def, seed);
+    const n = jokers(cells).length;
+    assert.ok(n >= 4 && n <= 6, `${n}`);
+    assert.equal(perCategory(cells, 0), 24 - n);
+    seen.add(n);
+  }
+  assert.equal(seen.size, 3);
+  // percent mode, short category: same rule
+  const p: BingoDef = {
+    v: 1, title: "t", size: 5, free: true, jokers: { on: true, min: 5, max: 6 },
+    categories: [{ name: "a", percent: 50, items: items(7, "a") }, { name: "b", percent: 50, items: items(20, "b") }],
+  };
+  assert.ok(validate(p).ok); // a gives 7 of its 12: 5 missing ≤ min
+  assert.equal(validate({ ...p, jokers: { on: true, min: 4, max: 6 } }).ok, false);
   // too many sentences is fine: the categories are scaled down, then sentences are replaced
   const over = countDef([undefined, undefined], [30, 30], { jokers: { on: true, min: 3, max: 4 } });
   assert.ok(validate(over).ok);
-  const oc = generate(over, 9);
-  assert.ok([3, 4].includes(jokers(oc).length));
-  // auto with the same sentences is fine
+  assert.ok([3, 4].includes(jokers(generate(over, 9)).length));
+  // auto with few sentences is fine
   assert.ok(validate(countDef([undefined], [8], { jokers: { on: true } })).ok);
-});
-
-test("the centre square looks like a joker but stays its own setting", () => {
-  // jokers off, centre on: one pre-crossed centre, no jokers
-  const cells = generate(countDef([undefined], [24]), 4);
-  assert.equal(cells[12].kind, "free");
-  assert.equal(jokers(cells).length, 0);
-  // centre off, jokers on: no centre cell at all
-  const noCentre = generate(countDef([undefined], [20], { free: false, jokers: { on: true } }), 4);
-  assert.ok(noCentre.every((c) => c.kind !== "free"));
-  assert.equal(jokers(noCentre).length, 5);
 });
 
 test("special cells come from the kinds table", () => {

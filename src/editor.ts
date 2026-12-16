@@ -195,7 +195,8 @@ export function renderEditor(app: HTMLElement): void {
         ? null
         : (() => {
             const given = wantedCells(def, v.available).reduce((a, b) => a + b, 0);
-            const fits = rangeJokers(def) ? given >= cells : given === cells;
+            // random jokers: up to `min` cells may be missing (they're jokers too)
+            const fits = rangeJokers(def) ? given + (def.jokers?.min ?? 0) >= cells : given === cells;
             return h("span", { class: fits ? "ok" : "bad" }, L().editor.sentencesGiven(given));
           })()
       : h("span", { class: Math.abs(total - 100) < 1e-9 ? "ok" : "bad" }, L().editor.assigned(+total.toFixed(2)));

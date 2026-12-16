@@ -10,14 +10,15 @@ Customizable bingo with no accounts and no server.
     between the active ones; "Auto balance" spreads cells as evenly as possible while never
     asking a category for more sentences than it has.
   Switching between the two keeps the grid as close as possible to what it was.
-  Each category has an on/off switch: off categories stay in your draft but are left out.
+  Each category has an on/off switch (off categories stay in your draft but are left out)
+  and a colour picker (kept in links, files and rooms).
 - **Jokers** (on by default): already-crossed squares with a jester hat drawn
   behind them. Two modes:
   - **Auto**: jokers fill exactly the cells the sentences don't (0 when there are enough),
     so a grid can always be made.
-  - **Random per player (replaces sentences)**: the sentences must fill the grid first
-    (extra ones are scaled down as usual); each player then gets between min and max of
-    their sentences swapped for jokers.
+  - **Random number per player**: each player gets between min and max jokers. They
+    first fill the cells the sentences don't (so up to min cells may be missing), the rest
+    replace random sentences.
   A row made only of jokers is not a bingo.
   With jokers off it's strict: in Cells mode the numbers must add up to the grid exactly,
   in % mode a category can't ask for more cells than it has sentences.
@@ -48,6 +49,18 @@ Customizable bingo with no accounts and no server.
   end the room. A private **host link** lets you manage the room from another device, and each
   player can copy a link to **continue on another device**. Rooms are deleted after 3 days
   without activity; creating rooms, joining and saving are rate limited per IP.
+  - **Points and ranking**: 10 per tap on a sentence (a ×3 counter: 10 per tap, 30 in all);
+    a completed line +100 and +10 per sentence cell on it; a full card +100 × grid size and
+    +10 per sentence cell. In both bonuses a ×n counter counts as n cells. Jokers and the
+    centre give nothing.
+    Players are listed by points; the leader (all of them if tied) gets a tilting trophy
+    with turning rays. Each tap shows a floating +N / −N with the points it earned or lost
+    (bonuses included). Hover the points for the detail. The numbers are at the top of `src/score.ts`.
+  - **Per-player categories and jokers**: the host can pick each player's categories and
+    jokers (same as the room, auto, or a random min–max) with the layers button next to their
+    name (their card starts over), or copy a **link with categories / jokers**
+    (`/<id>#cats=0.2&jk=2-4`, `jk=auto`) so whoever joins with it gets that setup. Setups that
+    can't make a grid are refused with the reason.
 - **Share**: the whole bingo is compressed into the link's `#fragment`, so any static host works.
 - **Play**: everyone who opens the link gets their own shuffle (seeded PRNG). The seed
   and crossed boxes are saved in localStorage, so a reload keeps the same grid and marks.
@@ -215,6 +228,8 @@ Rooms created before the registry existed appear in the list the next time someo
 | `src/editor.ts` | Editor view |
 | `src/play.ts` | The game (grid, banner, buttons), shared by offline links and rooms |
 | `src/room.ts`, `src/api.ts` | Live room: join screen, players panel, host controls, private links |
+| `src/score.ts` | Room points (all values in one place) |
+| `src/playercats.ts` | Per-player categories (shared with the Worker) |
 | `src/i18n.ts` | Every text, in English and French |
 | `src/themes.ts`, `src/snow.ts` | Themes, title caps (snow / slime), animated backgrounds |
 | `src/share.ts` | Offline links: the bingo in the URL (deflate-raw + base64url) |
